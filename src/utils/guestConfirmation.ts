@@ -22,8 +22,9 @@ export function serviceConfirmationText(volvos: Service[], vehicles: Service[], 
   for (const row of vehicles) blocks.push([
     "Vehicle / Sightseeing", `Vehicle: ${row.vehicle_type || "-"}`,
     row.vehicle_number ? `Vehicle No: ${row.vehicle_number}` : "",
-    `Transporter: ${name(row.transporter_id)}`, `Journey Date: ${date(row.pickup_date)}`,
-    row.dropoff_date ? `Return Date: ${date(row.dropoff_date)}` : "",
+    // The booking form stores Booking Date in pickup_date and Journey Date
+    // in dropoff_date. Do not send the booking date as the guest's travel date.
+    `Transporter: ${name(row.transporter_id)}`, `Journey Date: ${date(row.dropoff_date)}`,
     row.from_location ? `From: ${row.from_location}` : "", row.to_location ? `To: ${row.to_location}` : "",
     cleanNotes(row.notes) ? `Details: ${cleanNotes(row.notes)}` : "",
   ].filter(Boolean).join("\n"));

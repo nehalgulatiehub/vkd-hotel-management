@@ -64,3 +64,12 @@ test("WhatsApp numbers add India prefix once and preserve international numbers"
   assert.equal(whatsappPhone("001 415 555 1234"), "14155551234");
   assert.equal(whatsappPhone(""), "");
 });
+
+test("sightseeing confirmation uses the saved journey date, not the booking date", () => {
+  const text = serviceConfirmationText([], [{ pickup_date: "2026-11-13", dropoff_date: "2026-11-16", notes: "Alto for Sightseeing" }], [], []);
+  assert.ok(text.includes("Journey Date: 16/11/2026"));
+  assert.doesNotMatch(text, /13\/11\/2026|Return Date/);
+  const undated = serviceConfirmationText([], [{ pickup_date: "2026-11-13" }], [], []);
+  assert.ok(undated.includes("Journey Date: -"));
+  assert.doesNotMatch(undated, /13\/11\/2026/);
+});
