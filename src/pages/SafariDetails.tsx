@@ -1,3 +1,4 @@
+import { BookingConfirmationVoucher } from "@/components/booking/BookingConfirmationVoucher";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { CancelBookingButton } from "@/components/booking/CancelBookingButton";
 import { useState, useEffect } from "react";
@@ -47,6 +48,7 @@ export default function SafariDetails() {
   const [showDetailsDialog, setShowDetailsDialog] = useState(false);
   const [selectedServiceData, setSelectedServiceData] = useState<any>(null);
   const [selectedBookingData, setSelectedBookingData] = useState<any>(null);
+  const [voucherBookingId, setVoucherBookingId] = useState<string | null>(null);
   const [printBookingId, setPrintBookingId] = useState<string | null>(null);
 
   const handlePrintBooking = (bookingId: string) => { setPrintBookingId(bookingId); setTimeout(() => window.print(), 800); };
@@ -189,6 +191,7 @@ export default function SafariDetails() {
                       if (isOwner) {
                         actions.push(
                           { label: "Print Booking", fn: () => handlePrintBooking(b.id) },
+                          { label: "Booking Voucher", fn: () => setVoucherBookingId(b.id) },
                           { label: "Edit Booking", fn: () => navigate(`/bookings?edit=${b.id}`) },
                           { label: "Add Payment", fn: () => paymentDialog.handleAddPayment(b, { type: "safari", id: booking.id }) },
                         );
@@ -229,6 +232,7 @@ export default function SafariDetails() {
       <BookingDetailsDialog open={showDetailsDialog} onOpenChange={setShowDetailsDialog} booking={selectedBookingData} serviceType="safari" serviceData={selectedServiceData} />
       <PaymentDialogs showViewPaymentDialog={paymentDialog.showViewPaymentDialog} setShowViewPaymentDialog={paymentDialog.setShowViewPaymentDialog} showPaymentDialog={paymentDialog.showPaymentDialog} setShowPaymentDialog={paymentDialog.setShowPaymentDialog} selectedBooking={paymentDialog.selectedBooking} serviceTotals={paymentDialog.serviceTotals} bookingPayments={paymentDialog.bookingPayments} paymentAmount={paymentDialog.paymentAmount} setPaymentAmount={paymentDialog.setPaymentAmount} paymentMode={paymentDialog.paymentMode} setPaymentMode={paymentDialog.setPaymentMode} paymentReference={paymentDialog.paymentReference} setPaymentReference={paymentDialog.setPaymentReference} paymentCityId={paymentDialog.paymentCityId} setPaymentCityId={paymentDialog.setPaymentCityId} cities={paymentDialog.cities} isSubmittingPayment={paymentDialog.isSubmittingPayment} onSubmitPayment={paymentDialog.submitPayment} />
       {printBookingId && <BookingReceipt bookingId={printBookingId} />}
+      {voucherBookingId && <BookingConfirmationVoucher bookingId={voucherBookingId} onClose={() => setVoucherBookingId(null)} />}
     </div>
   );
 }

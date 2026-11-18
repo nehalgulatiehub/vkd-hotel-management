@@ -1,3 +1,4 @@
+import { parseHotelNotes, serializeHotelNotes, parseVolvoDetails, serializeVolvoDetails } from "@/utils/bookingNotes";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { DateInput } from "@/components/ui/DateInput";
 import { LegacyDatePicker } from "@/components/ui/LegacyDatePicker";
@@ -578,17 +579,12 @@ export default function Bookings() {
             room_id: isUuid ? hb.room_type : null,
             hotel_name: hb.own_hotels?.name || null,
             room_type: isUuid ? (roomInfo?.name || hb.room_type) : hb.room_type,
-            room_number: roomInfo?.room_number || hb.notes?.match(/Room No: (.+?)(?:\s*\||$)/)?.[1] || null,
+            room_number: parseHotelNotes(hb.notes).roomNumber || roomInfo?.room_number || null,
             number_of_rooms: hb.number_of_rooms,
             total_amount: Number(hb.total_amount) || 0,
             check_in_date: hb.check_in_date,
             check_out_date: hb.check_out_date,
-            package: (hb.notes || "")
-              .split("|")
-              .map((p: string) => p.trim())
-              .filter((p: string) => p && !/^Room No:/i.test(p))
-              .join(" | ")
-              .replace(/^Package:\s*/i, "") || null
+            package: parseHotelNotes(hb.notes).packageText || null
           };
         });
 
@@ -786,12 +782,8 @@ export default function Bookings() {
           total_amount: hotelAmount,
           paid_amount: 0,
           due_amount: hotelAmount,
-          notes: [
-            formData.booking_package_type === "select" && formData.booking_selected_package
-              ? `Package: ${formData.booking_selected_package}`
-              : formData.booking_custom_package,
-            formData.booking_room_number ? `Room No: ${formData.booking_room_number}` : ''
-          ].filter(Boolean).join(' | ') || null
+          notes: serializeHotelNotes(formData.booking_package_type, formData.booking_selected_package,
+            formData.booking_custom_package, formData.booking_room_number)
         };
         
         const { error: hotelError } = await supabase
@@ -815,14 +807,14 @@ export default function Bookings() {
           total_amount: volvoAmount,
           paid_amount: 0,
           due_amount: volvoAmount,
-          notes: `Ticket No: ${formData.dm_ticket_no}, Seat No: ${formData.dm_seat_no}`
+          notes: serializeVolvoDetails(formData.dm_ticket_no, formData.dm_seat_no, formData.dm_transporter_id, formData.dm_booking_date)
         };
         
         const { error: volvoError } = await supabase
           .from("volvo_bookings")
           .insert([volvoData]);
         
-        if (volvoError) console.error("Delhi-Manali volvo error:", volvoError);
+        if (volvoError) throw volvoError;
       }
 
       // Insert Manali-Delhi Volvo Booking if included
@@ -839,14 +831,14 @@ export default function Bookings() {
           total_amount: volvoAmount,
           paid_amount: 0,
           due_amount: volvoAmount,
-          notes: `Ticket No: ${formData.md_ticket_no}, Seat No: ${formData.md_seat_no}`
+          notes: serializeVolvoDetails(formData.md_ticket_no, formData.md_seat_no, formData.md_transporter_id, formData.md_booking_date)
         };
         
         const { error: volvoError } = await supabase
           .from("volvo_bookings")
           .insert([volvoData]);
         
-        if (volvoError) console.error("Manali-Delhi volvo error:", volvoError);
+        if (volvoError) throw volvoError;
       }
 
       // Insert Safari Booking if included
@@ -1401,25 +1393,13 @@ export default function Bookings() {
     const dmRows = volvoRows.filter((v: any) => normalizeRoute(v.route) === "delhimanali");
     const mdRows = volvoRows.filter((v: any) => normalizeRoute(v.route) === "manalidelhi");
 
-    const parseVolvoNotes = (notes: unknown) => {
-      const text = String(notes ?? "");
-      // Examples seen: "Ticket No: 2, Seat No: 1,2"
-      const ticketMatch = text.match(/ticket\s*no\.?\s*:\s*([^,\n]+)/i);
-      const seatMatch = text.match(/seat\s*no\.?\s*:\s*([^\n]+)/i);
-      return {
-        ticketNumber: ticketMatch?.[1]?.trim() || "",
-        seatNumbers: seatMatch?.[1]?.trim() || "",
-      };
-    };
-
     const mapVolvoRow = (vb: any) => {
-      const parsed = parseVolvoNotes(vb.notes);
+      const parsed = parseVolvoDetails(vb);
       return {
         numberOfSeats: vb.number_of_seats || 0,
         ticketNumber: vb.ticket_number || parsed.ticketNumber || "-",
         seatNumbers: vb.seat_numbers || parsed.seatNumbers || "-",
-        // transporter is currently not stored in volvo_bookings schema
-        transporter: "-",
+        transporter: transporters.find(t => t.id === parsed.transporterId)?.name || "-",
         travelDate: vb.travel_date,
         ratePerSeat: vb.rate_per_seat || 0,
         totalAmount: vb.total_amount || 0,
@@ -1580,6 +1560,10 @@ export default function Bookings() {
         (supabase as any).from("cruise_bookings").select("*").eq("booking_id", booking.id)
       ]);
 
+      for (const result of [hotelData, volvoData, safariData, vehicleData, expenseData, visaData, cruiseData]) {
+        if (result.error) throw result.error;
+      }
+
       const hotelRows = hotelData.data || [];
       const hotelBooking = hotelRows.find((h: any) => h.own_hotel_id) || hotelRows.find((h: any) => !h.hotel_id);
       const anotherHotelRows = hotelRows.filter((h: any) => h.hotel_id);
@@ -1621,28 +1605,28 @@ export default function Bookings() {
         booking_hotel_id: hotelBooking?.own_hotel_id || hotelBooking?.hotel_id || "",
         booking_room: hotelBooking ? (hotelBooking.room_type && hotelBooking.number_of_rooms !== 0 ? hotelBooking.room_type : "none") : "",
         booking_num_rooms: hotelBooking?.number_of_rooms?.toString() ?? "",
-        booking_room_number: hotelBooking?.notes?.match(/Room No: (.+)/)?.[1] || "",
-        booking_package_type: hotelBooking?.notes?.match(/Package:\s*([^|]+)/) ? "select" : (hotelBooking?.notes ? "custom" : "select"),
-        booking_selected_package: hotelBooking?.notes?.match(/Package:\s*([^|]+)/)?.[1]?.trim() || "",
-        booking_custom_package: hotelBooking?.notes?.match(/Package:\s*([^|]+)/) ? "" : (hotelBooking?.notes || ""),
+        booking_room_number: parseHotelNotes(hotelBooking?.notes).roomNumber,
+        booking_package_type: parseHotelNotes(hotelBooking?.notes).packageType,
+        booking_selected_package: parseHotelNotes(hotelBooking?.notes).selectedPackage,
+        booking_custom_package: parseHotelNotes(hotelBooking?.notes).customPackage,
         booking_price: hotelBooking?.total_amount?.toString() || "",
         booking_from: hotelBooking?.check_in_date || booking.check_in_date || getTodayIso(),
         booking_to: hotelBooking?.check_out_date || booking.check_out_date || getTomorrowIso(),
         // Delhi-Manali volvo data
         dm_num_tickets: delhiManaliVolvo?.number_of_seats?.toString() || "",
-        dm_ticket_no: delhiManaliVolvo?.notes?.split("Ticket No: ")[1]?.split(",")[0] || "",
-        dm_seat_no: delhiManaliVolvo?.notes?.split("Seat No: ")[1] || "",
-        dm_transporter_id: "",
-        dm_booking_date: "",
+        dm_ticket_no: parseVolvoDetails(delhiManaliVolvo).ticketNumber,
+        dm_seat_no: parseVolvoDetails(delhiManaliVolvo).seatNumbers,
+        dm_transporter_id: parseVolvoDetails(delhiManaliVolvo).transporterId,
+        dm_booking_date: parseVolvoDetails(delhiManaliVolvo).bookingDate,
         dm_journey_date: delhiManaliVolvo?.travel_date || "",
         dm_booking_price: delhiManaliVolvo?.rate_per_seat?.toString() || "",
         dm_selling_price: delhiManaliVolvo?.total_amount?.toString() || "",
         // Manali-Delhi volvo data
         md_num_tickets: manaliDelhiVolvo?.number_of_seats?.toString() || "",
-        md_ticket_no: manaliDelhiVolvo?.notes?.split("Ticket No: ")[1]?.split(",")[0] || "",
-        md_seat_no: manaliDelhiVolvo?.notes?.split("Seat No: ")[1] || "",
-        md_transporter_id: "",
-        md_booking_date: "",
+        md_ticket_no: parseVolvoDetails(manaliDelhiVolvo).ticketNumber,
+        md_seat_no: parseVolvoDetails(manaliDelhiVolvo).seatNumbers,
+        md_transporter_id: parseVolvoDetails(manaliDelhiVolvo).transporterId,
+        md_booking_date: parseVolvoDetails(manaliDelhiVolvo).bookingDate,
         md_journey_date: manaliDelhiVolvo?.travel_date || "",
         md_booking_price: manaliDelhiVolvo?.rate_per_seat?.toString() || "",
         md_selling_price: manaliDelhiVolvo?.total_amount?.toString() || "",

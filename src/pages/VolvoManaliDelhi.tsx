@@ -1,3 +1,5 @@
+import { BookingConfirmationVoucher } from "@/components/booking/BookingConfirmationVoucher";
+import { withVolvoDetails } from "@/utils/bookingNotes";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { CancelBookingButton } from "@/components/booking/CancelBookingButton";
 import { useState, useEffect } from "react";
@@ -46,6 +48,7 @@ export default function VolvoManaliDelhi() {
   const [showDetailsDialog, setShowDetailsDialog] = useState(false);
   const [selectedServiceData, setSelectedServiceData] = useState<any>(null);
   const [selectedBookingData, setSelectedBookingData] = useState<any>(null);
+  const [voucherBookingId, setVoucherBookingId] = useState<string | null>(null);
   const [printBookingId, setPrintBookingId] = useState<string | null>(null);
 
   const handlePrintBooking = (bookingId: string) => { setPrintBookingId(bookingId); setTimeout(() => window.print(), 800); };
@@ -58,7 +61,7 @@ export default function VolvoManaliDelhi() {
   const fetchVolvoBookings = async () => {
     setLoading(true);
     const { data, error } = await supabase.from("volvo_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name))`).eq("route", "manali_delhi").order("travel_date", { ascending: false });
-    if (error) { toast.error("Failed to load Manali-Delhi volvo bookings"); } else { setVolvoBookings(data || []); }
+    if (error) { toast.error("Failed to load Manali-Delhi volvo bookings"); } else { setVolvoBookings((data || []).map(withVolvoDetails)); }
     setLoading(false);
   };
 
@@ -139,7 +142,7 @@ export default function VolvoManaliDelhi() {
                   </td>
                   <td style={tdStyle}>
                     <div><strong>Journey Date :</strong> {booking.travel_date ? format(new Date(booking.travel_date), "dd/MM/yyyy") : "-"}</div>
-                    <div><strong>Booking Date :</strong> {booking.bookings?.created_at ? format(new Date(booking.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking Date :</strong> {(booking.booking_date || booking.bookings?.created_at) ? format(new Date(booking.booking_date || booking.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
                   </td>
                   <td style={tdStyle}>
                     {(() => {
@@ -151,6 +154,7 @@ export default function VolvoManaliDelhi() {
                       if (isOwner) {
                         actions.push(
                           { label: "Print Booking", fn: () => handlePrintBooking(b.id) },
+                          { label: "Booking Voucher", fn: () => setVoucherBookingId(b.id) },
                           { label: "Edit Booking", fn: () => navigate(`/bookings?edit=${b.id}`) },
                           { label: "Add Payment", fn: () => paymentDialog.handleAddPayment(b, { type: "volvo_md", id: booking.id }) },
                         );
@@ -191,6 +195,7 @@ export default function VolvoManaliDelhi() {
       <BookingDetailsDialog open={showDetailsDialog} onOpenChange={setShowDetailsDialog} booking={selectedBookingData} serviceType="volvo_md" serviceData={selectedServiceData} />
       <PaymentDialogs showViewPaymentDialog={paymentDialog.showViewPaymentDialog} setShowViewPaymentDialog={paymentDialog.setShowViewPaymentDialog} showPaymentDialog={paymentDialog.showPaymentDialog} setShowPaymentDialog={paymentDialog.setShowPaymentDialog} selectedBooking={paymentDialog.selectedBooking} serviceTotals={paymentDialog.serviceTotals} bookingPayments={paymentDialog.bookingPayments} paymentAmount={paymentDialog.paymentAmount} setPaymentAmount={paymentDialog.setPaymentAmount} paymentMode={paymentDialog.paymentMode} setPaymentMode={paymentDialog.setPaymentMode} paymentReference={paymentDialog.paymentReference} setPaymentReference={paymentDialog.setPaymentReference} paymentCityId={paymentDialog.paymentCityId} setPaymentCityId={paymentDialog.setPaymentCityId} cities={paymentDialog.cities} isSubmittingPayment={paymentDialog.isSubmittingPayment} onSubmitPayment={paymentDialog.submitPayment} />
       {printBookingId && <BookingReceipt bookingId={printBookingId} />}
+      {voucherBookingId && <BookingConfirmationVoucher bookingId={voucherBookingId} onClose={() => setVoucherBookingId(null)} />}
     </div>
   );
 }

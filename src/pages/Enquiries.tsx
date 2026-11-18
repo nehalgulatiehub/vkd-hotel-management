@@ -1,3 +1,4 @@
+import { serializeVolvoDetails } from "@/utils/bookingNotes";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -391,7 +392,7 @@ export default function Enquiries() {
           total_amount: volvoAmount,
           paid_amount: 0,
           due_amount: volvoAmount,
-          notes: `Ticket No: ${enquiry.dm_ticket_no}, Seat No: ${enquiry.dm_seat_no}`
+          notes: serializeVolvoDetails(enquiry.dm_ticket_no || "", enquiry.dm_seat_no || "", enquiry.dm_transporter_id || "", enquiry.dm_booking_date || "")
         }]);
       }
 
@@ -408,7 +409,7 @@ export default function Enquiries() {
           total_amount: volvoAmount,
           paid_amount: 0,
           due_amount: volvoAmount,
-          notes: `Ticket No: ${enquiry.md_ticket_no}, Seat No: ${enquiry.md_seat_no}`
+          notes: serializeVolvoDetails(enquiry.md_ticket_no || "", enquiry.md_seat_no || "", enquiry.md_transporter_id || "", enquiry.md_booking_date || "")
         }]);
       }
 

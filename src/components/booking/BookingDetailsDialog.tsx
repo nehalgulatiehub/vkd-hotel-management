@@ -1,3 +1,4 @@
+import { parseVolvoDetails } from "@/utils/bookingNotes";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { format } from "date-fns";
 import { useEffect, useState } from "react";
@@ -137,16 +138,14 @@ export function BookingDetailsDialog({
   });
 
   const volvoSection = (v: any, title: string, prefix: string) => {
-    const notes = String(v.notes || "");
-    const ticket = notes.match(/Ticket No:\s*([^,]*)/i)?.[1]?.trim();
-    const seat = notes.match(/Seat No:\s*(.*)$/i)?.[1]?.trim();
+    const details = parseVolvoDetails(v);
     return [
       renderSectionHeader(title, `${prefix}-h`),
       renderRow("No. of Tickets :", v.number_of_seats, `${prefix}-t`),
-      renderRow("Ticket No. :", ticket, `${prefix}-tn`),
-      renderRow("Seat No. :", seat, `${prefix}-sn`),
-      renderRow("Transporter :", transporterName(v.transporter_id), `${prefix}-tr`),
-      renderRow("Volvo Booking Date :", formatDate(b.created_at), `${prefix}-bd`),
+      renderRow("Ticket No. :", details.ticketNumber, `${prefix}-tn`),
+      renderRow("Seat No. :", details.seatNumbers, `${prefix}-sn`),
+      renderRow("Transporter :", transporterName(details.transporterId), `${prefix}-tr`),
+      renderRow("Volvo Booking Date :", formatDate(details.bookingDate || b.created_at), `${prefix}-bd`),
       renderRow("Volvo Journey Date :", formatDate(v.travel_date), `${prefix}-jd`),
       renderRow("Volvo Booking Price :", formatPrice(v.rate_per_seat), `${prefix}-bp`),
       renderRow("Volvo Selling Price :", formatPrice(v.total_amount), `${prefix}-sp`),

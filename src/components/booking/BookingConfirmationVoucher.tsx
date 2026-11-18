@@ -1,3 +1,5 @@
+import { parseHotelNotes } from "@/utils/bookingNotes";
+import { serviceConfirmationText, guestConfirmationText, whatsappPhone } from "@/utils/guestConfirmation";
 import { useEffect, useState, useRef, createContext, useContext } from "react";
 
 // Stable, module-level editable field components. Defining these inside the
@@ -103,13 +105,22 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
   }, [bookingId]);
 
   const fetchData = async () => {
+    setLoading(true);
+    setBooking(null);
     try {
-      const [bookingRes, hotelRes, settingsRes] = await Promise.all([
+      const [bookingRes, hotelRes, settingsRes, volvoRes, vehicleRes, safariRes, transporterRes] = await Promise.all([
         supabase.from("bookings").select("*, agents(name)").eq("id", bookingId).single(),
         supabase.from("hotel_bookings").select("*, own_hotels(name), another_hotels(name)").eq("booking_id", bookingId),
         supabase.from("company_settings").select("*").limit(1).single(),
+        supabase.from("volvo_bookings").select("*").eq("booking_id", bookingId),
+        supabase.from("vehicle_bookings").select("*").eq("booking_id", bookingId),
+        supabase.from("safari_bookings").select("*").eq("booking_id", bookingId),
+        supabase.from("transporters").select("id, name"),
       ]);
 
+      for (const result of [bookingRes, hotelRes, volvoRes, vehicleRes, safariRes, transporterRes]) {
+        if (result.error) throw result.error;
+      }
       const bk = bookingRes.data;
       const hbs = hotelRes.data || [];
       const settings = settingsRes.data;
@@ -140,7 +151,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         : {
             key: "default",
             logo: settings?.logo_url || null,
-            name: settings?.company_name || hotelName || "Your Hotel",
+            name: settings?.company_name || hotelName || "Mukut Hotels",
             subTitle: settings?.sub_title || "",
             unitLine: "",
             address: settings?.address || "",
@@ -150,12 +161,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
       // Meal plan / package details — stored in hotel_bookings.notes either as
       // "Package: XYZ" (selected package) or as free-text custom package note
       const packageFromNotes = hbs
-        .map((hb: any) => {
-          const n = (hb.notes || "").trim();
-          if (!n) return null;
-          const m = n.match(/Package:\s*([^|]+)/);
-          return m ? m[1].trim() : n;
-        })
+        .map((hb: any) => parseHotelNotes(hb.notes).packageText)
         .filter(Boolean)
         .join(", ");
       const mealPlan =
@@ -172,6 +178,8 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         "-";
 
       setFields({
+        serviceDetails: serviceConfirmationText(volvoRes.data || [], vehicleRes.data || [], safariRes.data || [], transporterRes.data || []),
+        hotelNames: hbs.map(hb => hb.own_hotels?.name || hb.another_hotels?.name).filter(Boolean).join(", "),
         brandKey: brand.key,
         logoUrl: brand.logo || "",
         companyName: brand.name,
@@ -211,7 +219,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         ).join("\n"),
         specialRequests:
           bk?.special_requests ||
-          "Requests for anything not included above will be subject to availability and to be intimated at the time of check-in",
+          (hbs.length ? "Requests for anything not included above will be subject to availability and to be intimated at the time of check-in" : ""),
         bankAccountName: settings?.company_name || brand.name || "",
         bankAccountNo: settings?.account_no || "",
         bankName: settings?.bank_name || "",
@@ -226,6 +234,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
 
     } catch (error) {
       console.error("Error fetching voucher data:", error);
+      toast.error("Unable to load confirmation details. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -244,8 +253,8 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
 
   const companyName = fields.companyName;
   const companyContact = fields.contact;
-  const companyAddress = fields.address;
-  const hotelName = companyName;
+  const hasHotel = hotelBookings.length > 0;
+  const confirmationText = () => guestConfirmationText(fields, hasHotel, booking);
 
   const handleDownloadPdf = async () => {
     if (isDownloading) return;
@@ -359,7 +368,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         {/* Resort Address */}
         <div data-pdf-section className="text-center mb-4 text-sm">
           <p className="font-semibold">
-            Resort Address - <Val k="address" />
+            Address - <Val k="address" />
           </p>
           <p>
             Contact number - <Val k="contact" />
@@ -393,6 +402,8 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
                 <td className="border border-gray-400 p-2 font-semibold">Contact No</td>
                 <td className="border border-gray-400 p-2"><Val k="contactNo" /></td>
               </tr>
+              {hasHotel && <>
+              <tr><td className="border border-gray-400 p-2 font-semibold">Hotel</td><td className="border border-gray-400 p-2"><Val k="hotelNames" /></td></tr>
               <tr>
                 <td className="border border-gray-400 p-2 font-semibold">Check In</td>
                 <td className="border border-gray-400 p-2"><Val k="checkIn" /></td>
@@ -425,9 +436,17 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
                 <td className="border border-gray-400 p-2 font-semibold">Meal Plan / Package</td>
                 <td className="border border-gray-400 p-2"><Val k="mealPlan" /></td>
               </tr>
+              </>}
             </tbody>
           </table>
         </div>
+
+        {(fields.serviceDetails || editing) && (
+          <div data-pdf-section className="mb-6 text-sm border rounded p-4">
+            <h3 className="font-bold mb-2">Travel / Sightseeing Confirmation</h3>
+            {editing ? <Multi k="serviceDetails" rows={12} /> : <p className="whitespace-pre-wrap">{fields.serviceDetails}</p>}
+          </div>
+        )}
 
         {/* Billing Instruction */}
         {(fields.billingInstruction || editing) && (
@@ -440,7 +459,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         )}
 
         {/* Inclusions */}
-        <div data-pdf-section className="mb-6 text-sm">
+        {hasHotel && <div data-pdf-section className="mb-6 text-sm">
           <h3 className="font-bold mb-2 underline">Inclusions:</h3>
           {editing ? (
             <>
@@ -454,7 +473,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
               ))}
             </ul>
           )}
-        </div>
+        </div>}
 
         {/* Bank Details */}
         {(editing || fields.bankName || fields.bankAccountNo) && (
@@ -493,16 +512,17 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         )}
 
         {/* Special Requests */}
-        <div data-pdf-section className="mb-4 text-sm">
+        {(fields.specialRequests || editing) && <div data-pdf-section className="mb-4 text-sm">
           <h3 className="font-bold mb-1">SPECIAL REQUESTS</h3>
           {editing ? (
             <Multi k="specialRequests" rows={3} />
           ) : (
             lines("specialRequests").map((l, i) => <p key={i}>{l}</p>)
           )}
-        </div>
+        </div>}
 
 
+        {hasHotel && <>
         {/* Contact Info */}
         <div data-pdf-section className="mb-4 text-sm">
           <p>Please share <span className="font-bold">Front Office Number: {companyContact}</span> with your guest and share his number to us too, for us to share the location and to coordinate.</p>
@@ -535,6 +555,8 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
             <li>Partial Cancellation of booking is treated as Cancellation</li>
           </ul>
         </div>
+
+        </>}
 
         {/* Footer */}
         <div data-pdf-section className="text-sm border-t border-gray-300 pt-4">
@@ -569,26 +591,10 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         </button>
         <button
           onClick={() => {
-            const phone = fields.contactNo?.replace(/[^0-9]/g, '') || '';
-            const message = encodeURIComponent(
-              `*Booking Confirmation Voucher*\n\n` +
-              `Dear ${fields.guestName || 'Guest'},\n\n` +
-              `Your booking has been confirmed!\n\n` +
-              `📋 *Booking No:* ${fields.bookingNumber}\n` +
-              `📅 *Check In:* ${fields.checkIn}\n` +
-              `📅 *Check Out:* ${fields.checkOut}\n` +
-              `👥 *Persons:* ${fields.persons} Adults, ${fields.kids} Kids\n` +
-              `🏨 *Hotel:* ${hotelName}\n` +
-              `🛏️ *Rooms:* ${fields.numberOfRooms}\n` +
-              `🍽️ *Meal Plan:* ${fields.mealPlan}\n\n` +
-              `💰 *Total Amount:* ₹${booking.total_amount || 0}\n` +
-              `✅ *Paid:* ₹${booking.paid_amount || 0}\n` +
-              `⏳ *Due:* ₹${booking.due_amount || 0}\n\n` +
-              `Thank you for choosing ${companyName}!\n` +
-              `Contact: ${companyContact}`
-            );
+            const phone = whatsappPhone(fields.contactNo || "");
+            const message = encodeURIComponent(confirmationText());
             const whatsappUrl = phone
-              ? `https://wa.me/91${phone}?text=${message}`
+              ? `https://wa.me/${phone}?text=${message}`
               : `https://wa.me/?text=${message}`;
             window.open(whatsappUrl, '_blank');
           }}
@@ -599,23 +605,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         <button
           onClick={() => {
             const subject = encodeURIComponent(`Booking Confirmation - ${fields.bookingNumber}`);
-            const body = encodeURIComponent(
-              `Dear ${fields.guestName || 'Guest'},\n\n` +
-              `Your booking has been confirmed!\n\n` +
-              `Booking No: ${fields.bookingNumber}\n` +
-              `Check In: ${fields.checkIn}\n` +
-              `Check Out: ${fields.checkOut}\n` +
-              `Persons: ${fields.persons} Adults, ${fields.kids} Kids\n` +
-              `Hotel: ${hotelName}\n` +
-              `Rooms: ${fields.numberOfRooms}\n` +
-              `Meal Plan: ${fields.mealPlan}\n\n` +
-              `Total Amount: Rs. ${booking.total_amount || 0}\n` +
-              `Paid: Rs. ${booking.paid_amount || 0}\n` +
-              `Due: Rs. ${booking.due_amount || 0}\n\n` +
-              `Thank you for choosing ${companyName}!\n` +
-              `Contact: ${companyContact}\n` +
-              `Address: ${companyAddress}`
-            );
+            const body = encodeURIComponent(confirmationText());
             const email = booking.email || '';
             window.open(`mailto:${email}?subject=${subject}&body=${body}`, '_blank');
           }}
