@@ -6,7 +6,7 @@ import { usePagination } from "@/hooks/usePagination";
 import { filterSelectStyle, filterButtonStyle } from "@/components/admin/AdminPageShell";
 import { PartsDatePicker } from "@/components/ui/PartsDatePicker";
 import { TablePagination } from "@/components/ui/TablePagination";
-import { SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
+import { SERVICE_PAYMENT_TYPES, isAnotherHotelPayout } from "@/utils/paymentCategories";
 import { matchesPaymentMode, paymentModeLabel } from "@/utils/paymentMode";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -53,29 +53,18 @@ export default function HotelPayments() {
   const fetchPayments = async () => {
     const { data, error } = await supabase
       .from("payments")
-      .select(`*, bookings(id, booking_number, customer_name, contact_no), direct_hotel:another_hotels!payments_hotel_id_fkey(id, name)`)
+      .select(`*, direct_hotel:another_hotels!payments_hotel_id_fkey(id, name)`)
       .in("payment_type", [...SERVICE_PAYMENT_TYPES.anotherHotel])
+      .is("booking_id", null)
+      .not("hotel_id", "is", null)
       .order("payment_date", { ascending: false });
     if (error) { toast.error("Failed to load hotel payments"); } else {
-      const bookingIds = [...new Set((data || []).map(payment => payment.booking_id).filter(Boolean))] as string[];
-      const hotelBookingsMap = new Map<string, string>();
-      if (bookingIds.length > 0) {
-        const { data: hotelBookings } = await supabase
-          .from("hotel_bookings")
-          .select("booking_id, another_hotels:hotel_id(id, name)")
-          .in("booking_id", bookingIds)
-          .not("hotel_id", "is", null);
-        (hotelBookings || []).forEach(hotelBooking => {
-          if (hotelBooking.booking_id && hotelBooking.another_hotels?.name && !hotelBookingsMap.has(hotelBooking.booking_id)) {
-            hotelBookingsMap.set(hotelBooking.booking_id, hotelBooking.another_hotels.name);
-          }
-        });
-      }
-      const paymentsWithDetails = (data || []).map(payment => ({
+      const paymentsWithDetails = (data || []).filter(isAnotherHotelPayout).map(payment => ({
         ...payment,
-        hotel_name: payment.direct_hotel?.name || (payment.booking_id ? hotelBookingsMap.get(payment.booking_id) : null) || null,
+        hotel_name: payment.direct_hotel?.name || null,
       }));
       setPayments(paymentsWithDetails);
+      clearSelection();
     }
   };
 
@@ -122,7 +111,7 @@ export default function HotelPayments() {
 
   const saveEdit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canManage || !editingPayment) return;
+    if (!canManage || !editingPayment || !isAnotherHotelPayout(editingPayment)) return;
     const amount = Number(editAmount);
     if (!Number.isFinite(amount) || amount <= 0 || !editDate || !editMode.trim()) {
       toast.error("Enter a valid amount, date, and payment mode");
@@ -137,7 +126,8 @@ export default function HotelPayments() {
       reference_number: editReference.trim() || null,
       notes: editNotes.trim() || null,
       ...(wasApproved ? { approval_status: "pending", approved_at: null, approved_by: null } : {}),
-    }).eq("id", editingPayment.id).in("payment_type", [...SERVICE_PAYMENT_TYPES.anotherHotel]).select("id");
+    }).eq("id", editingPayment.id).in("payment_type", [...SERVICE_PAYMENT_TYPES.anotherHotel])
+      .is("booking_id", null).not("hotel_id", "is", null).select("id");
     setSaving(false);
     if (error || !data?.length) {
       toast.error("Could not update this payment");
@@ -154,6 +144,8 @@ export default function HotelPayments() {
     const { data, error } = await supabase.from("payments").delete()
       .in("id", selectedPayments.map(payment => payment.id))
       .in("payment_type", [...SERVICE_PAYMENT_TYPES.anotherHotel])
+      .is("booking_id", null)
+      .not("hotel_id", "is", null)
       .select("id");
     setDeleting(false);
     setDeleteOpen(false);
