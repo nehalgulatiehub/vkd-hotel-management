@@ -1,3 +1,4 @@
+import { CASH_IN_BANK_MODE } from "@/utils/paymentMode";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -291,7 +292,12 @@ export default function ViewSafariDue() {
               <label className="text-sm font-medium">Payment Mode *</label>
               <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="w-full mt-1 px-3 py-2 border rounded-md text-sm">
                 <option value="">Select mode</option>
-                <option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank Transfer</option><option value="cheque">Cheque</option>
+                <option value="cash">Cash</option>
+                <option value={CASH_IN_BANK_MODE}>Cash in Bank</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="cheque">Cheque</option>
               </select>
             </div>
             <div>

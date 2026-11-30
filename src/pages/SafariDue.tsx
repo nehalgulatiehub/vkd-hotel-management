@@ -1,3 +1,4 @@
+import { CASH_IN_BANK_MODE } from "@/utils/paymentMode";
 import { Header } from "@/components/layout/Header";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -474,6 +475,7 @@ export default function SafariDue() {
                 <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="w-full h-8 text-xs border border-input bg-white px-2 rounded-sm">
                   <option value="">Select mode</option>
                   <option value="cash">Cash</option>
+                  <option value={CASH_IN_BANK_MODE}>Cash in Bank</option>
                   <option value="card">Card</option>
                   <option value="upi">UPI</option>
                   <option value="bank_transfer">Bank Transfer</option>
