@@ -21,8 +21,8 @@ const days = Array.from({ length: 31 }, (_, i) => i + 1);
 const years = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i);
 
 export default function HotelPayments() {
-  const { isAdmin, isAccount } = useAuthContext();
-  const canManage = isAdmin() || isAccount();
+  const { isAdmin, loading: authLoading } = useAuthContext();
+  const canManage = !authLoading && isAdmin();
   const [payments, setPayments] = useState<HotelPayment[]>([]);
   const [hotels, setHotels] = useState<Array<{ id: string; name: string }>>([]);
   const [fromMonth, setFromMonth] = useState(months[new Date().getMonth()]);
@@ -101,6 +101,7 @@ export default function HotelPayments() {
   });
 
   const openEdit = (payment: HotelPayment) => {
+    if (!canManage) return;
     setEditingPayment(payment);
     setEditAmount(String(payment.amount));
     setEditDate(payment.payment_date || "");
@@ -203,7 +204,7 @@ export default function HotelPayments() {
       </div>
       <div className="hotel-payments-footer"><span>Total: Rs. {totalPayments.toLocaleString("en-IN")}/-</span>{canManage && <><span>{selectedPayments.length} selected</span><button type="button" disabled={selectedPayments.length === 0} onClick={() => setDeleteOpen(true)}>Delete selected</button></>}</div>
       {totalPages > 1 && <TablePagination currentPage={currentPage} totalPages={totalPages} onPageChange={page => { clearSelection(); goToPage(page); }} totalItems={totalItems} startIndex={startIndex} endIndex={endIndex} />}
-      <Dialog open={!!editingPayment} onOpenChange={open => { if (!open && !saving) setEditingPayment(null); }}>
+      <Dialog open={canManage && !!editingPayment} onOpenChange={open => { if (!open && !saving) setEditingPayment(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Edit Another Hotel Payment</DialogTitle></DialogHeader>
           <form onSubmit={saveEdit} style={{ display: "grid", gap: 10, fontSize: 13 }}>

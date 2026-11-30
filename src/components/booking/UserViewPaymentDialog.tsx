@@ -52,7 +52,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
   const [loading, setLoading] = useState(false);
   const [booking, setBooking] = useState<any>(null);
   const canManagePayments = !authLoading && !!user && !!bookingId && booking?.id === bookingId &&
-    (isAdmin() || booking.created_by === user.id);
+    isAdmin();
   const [serviceSummaries, setServiceSummaries] = useState<ServiceSummary[]>([]);
   const [paymentsByType, setPaymentsByType] = useState<Record<string, PaymentRecord[]>>({});
   const [cities, setCities] = useState<any[]>([]);

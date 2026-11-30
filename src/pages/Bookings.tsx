@@ -1438,6 +1438,7 @@ export default function Bookings() {
   const [showEditPaymentDialog, setShowEditPaymentDialog] = useState(false);
 
   const handleEditPaymentClick = (payment: any) => {
+    if (!isAdmin()) return;
     setEditingPayment(payment);
     setEditPaymentAmount(payment.amount?.toString() || "");
     setEditPaymentMode(payment.payment_mode || "");
@@ -1471,6 +1472,7 @@ export default function Bookings() {
   };
 
   const handleEditPaymentSave = async () => {
+    if (!isAdmin()) return;
     if (!editingPayment || !editPaymentAmount || !editPaymentMode) {
       toast.error("Please fill in required fields");
       return;
@@ -1507,6 +1509,7 @@ export default function Bookings() {
   };
 
   const handleDeletePayment = async (paymentId: string) => {
+    if (!isAdmin()) return;
     if (!window.confirm("Are you sure you want to delete this payment?")) {
       return;
     }
@@ -3729,6 +3732,7 @@ export default function Bookings() {
                           <td className="border border-border px-2 py-1.5">
                             <div className="flex flex-col items-center gap-0.5">
                               <span className="capitalize">{payment.approval_status || "Pending"}</span>
+                              {isAdmin() && (
                               <div className="flex gap-1">
                                 <button
                                   onClick={() => handleEditPaymentClick(payment)}
@@ -3744,6 +3748,7 @@ export default function Bookings() {
                                   Delete
                                 </button>
                               </div>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -3905,7 +3910,7 @@ export default function Bookings() {
         </Dialog>
 
         {/* Edit Payment Dialog */}
-        <Dialog open={showEditPaymentDialog} onOpenChange={setShowEditPaymentDialog}>
+        <Dialog open={showEditPaymentDialog && isAdmin()} onOpenChange={setShowEditPaymentDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>Edit Payment</DialogTitle>

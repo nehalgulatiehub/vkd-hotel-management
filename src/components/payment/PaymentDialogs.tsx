@@ -1,3 +1,4 @@
+import { useAuthContext } from "@/contexts/AuthContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PaymentModeOptions } from "@/components/payment/PaymentModeOptions";
@@ -54,6 +55,8 @@ export function PaymentDialogs({
   onEditPayment,
   onDeletePayment,
 }: PaymentDialogsProps) {
+  const { isAdmin, loading: authLoading } = useAuthContext();
+  const canManagePayments = !authLoading && isAdmin();
   const [editingPayment, setEditingPayment] = useState<any>(null);
   const [editAmount, setEditAmount] = useState("");
   const [editMode, setEditMode] = useState("");
@@ -61,6 +64,7 @@ export function PaymentDialogs({
   const [showEditDialog, setShowEditDialog] = useState(false);
 
   const handleEditClick = (payment: any) => {
+    if (!canManagePayments) return;
     setEditingPayment(payment);
     setEditAmount(payment.amount?.toString() || "");
     setEditMode(payment.payment_mode || "");
@@ -69,6 +73,7 @@ export function PaymentDialogs({
   };
 
   const handleEditSave = () => {
+    if (!canManagePayments) return;
     if (onEditPayment && editingPayment) {
       onEditPayment({
         ...editingPayment,
@@ -82,6 +87,7 @@ export function PaymentDialogs({
   };
 
   const handleDeleteClick = (paymentId: string) => {
+    if (!canManagePayments) return;
     if (window.confirm("Are you sure you want to delete this payment?")) {
       onDeletePayment?.(paymentId);
     }
@@ -96,7 +102,7 @@ export function PaymentDialogs({
       />
 
       {/* Edit Payment Dialog */}
-      <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
+      <Dialog open={showEditDialog && canManagePayments} onOpenChange={setShowEditDialog}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Edit Payment</DialogTitle>
