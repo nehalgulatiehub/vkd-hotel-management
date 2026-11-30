@@ -1,3 +1,4 @@
+import { isApprovedPayment } from "@/utils/paymentPermissions";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -64,7 +65,7 @@ export function PaymentDialogs({
   const [showEditDialog, setShowEditDialog] = useState(false);
 
   const handleEditClick = (payment: any) => {
-    if (!canManagePayments) return;
+    if (!canManagePayments || isApprovedPayment(payment.approval_status)) return;
     setEditingPayment(payment);
     setEditAmount(payment.amount?.toString() || "");
     setEditMode(payment.payment_mode || "");
@@ -73,7 +74,7 @@ export function PaymentDialogs({
   };
 
   const handleEditSave = () => {
-    if (!canManagePayments) return;
+    if (!canManagePayments || isApprovedPayment(editingPayment?.approval_status)) return;
     if (onEditPayment && editingPayment) {
       onEditPayment({
         ...editingPayment,
@@ -87,7 +88,7 @@ export function PaymentDialogs({
   };
 
   const handleDeleteClick = (paymentId: string) => {
-    if (!canManagePayments) return;
+    if (!canManagePayments || bookingPayments.some(p => p.id === paymentId && isApprovedPayment(p.approval_status))) return;
     if (window.confirm("Are you sure you want to delete this payment?")) {
       onDeletePayment?.(paymentId);
     }
@@ -102,7 +103,7 @@ export function PaymentDialogs({
       />
 
       {/* Edit Payment Dialog */}
-      <Dialog open={showEditDialog && canManagePayments} onOpenChange={setShowEditDialog}>
+      <Dialog open={showEditDialog && canManagePayments && !isApprovedPayment(editingPayment?.approval_status)} onOpenChange={setShowEditDialog}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Edit Payment</DialogTitle>

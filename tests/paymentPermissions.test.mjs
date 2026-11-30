@@ -49,9 +49,13 @@ test("only admins can edit or delete existing payments, including through broad 
     }
     // Receiving a new payment and approval-only transitions retain their existing
     // permissions. The guard does not grant any SELECT/INSERT/approval access.
-    await db.exec("INSERT INTO public.payments(id, amount) VALUES (2, 200); UPDATE public.payments SET approval_status = 'approved', approved_at = now(), updated_at = now() WHERE id = 1;");
+    await db.exec("INSERT INTO public.payments(id, amount) VALUES (2, 200); UPDATE public.payments SET approval_status = 'approved', approved_at = now(), updated_at = now() WHERE id = 2;");
     await db.exec("SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; UPDATE public.payments SET amount = 11500, payment_mode = 'Cash in Bank' WHERE id = 1;");
     assert.equal((await db.query("SELECT amount FROM public.payments WHERE id = 1")).rows[0].amount, "11500");
+    await assert.rejects(db.exec("UPDATE public.payments SET amount = 1 WHERE id = 2"), e => e.code === '42501');
+    await assert.rejects(db.exec("UPDATE public.payments SET amount = 1, approval_status = 'pending' WHERE id = 2"), e => e.code === '42501');
+    await assert.rejects(db.exec("DELETE FROM public.payments WHERE id = 2"), e => e.code === '42501');
+    await db.exec("UPDATE public.payments SET approval_status = 'pending' WHERE id = 2");
     assert.equal((await db.query("DELETE FROM public.payments WHERE id = 2 RETURNING id")).rows.length, 1);
   } finally { await db.close(); }
 });
