@@ -19,6 +19,7 @@ import { PaymentModeOptions } from "@/components/payment/PaymentModeOptions";
 import { paymentModeLabel } from "@/utils/paymentMode";
 import { isOwnHotelPayment } from "@/utils/paymentCategories";
 import { ZoomableTable } from "@/components/ui/ZoomableTable";
+import { retryRead } from "@/integrations/supabase/retryRead";
 
 // Type for another hotel entry
 interface AnotherHotelEntry {
@@ -210,6 +211,8 @@ export default function Bookings() {
   const [anotherHotels, setAnotherHotels] = useState<any[]>([]);
   const [transporters, setTransporters] = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
+  const [bookingLoadStatus, setBookingLoadStatus] = useState<"loading" | "ready" | "error">("loading");
+  const bookingRequest = useRef(0);
   const [users, setUsers] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   
@@ -466,8 +469,11 @@ export default function Bookings() {
 
   const fetchAgents = async () => {
     // Load all agents for the search filter dropdown (visible to everyone)
-    const { data: allData, error: allErr } = await supabase.from("agents").select("*").order("name");
+    const { data: allData, error: allErr } = await retryRead(() =>
+      supabase.from("agents").select("*").order("name")
+    );
     if (allErr) {
+      console.error("Failed to load agents", allErr);
       toast.error("Failed to load agents");
       return;
     }
@@ -520,110 +526,127 @@ export default function Bookings() {
     }
   };
 
-  const fetchBookings = async () => {
-    const { data, error } = await supabase
+  const loadBookings = async () => {
+    const { data, error } = await retryRead(() => supabase
       .from("bookings")
       .select("*, agents(name), guests(first_name, last_name)")
       .neq("status", "cancelled")
       // Only show own-hotel bookings here. Another-hotel / vehicle / safari / volvo
       // bookings are visible on their own module detail pages.
       .eq("include_booking", true)
-      .order("created_at", { ascending: false });
-    
-    if (error) {
-      toast.error("Failed to load bookings");
-    } else {
-      // Fetch hotel bookings to show hotel and room names
-      const bookingIds = (data || []).map(b => b.id);
-      
-      // Fetch profiles for created_by users
-      const userIds = [...new Set((data || []).map(b => b.created_by).filter(Boolean))];
-      let profilesMap: Record<string, string> = {};
-      
-      if (userIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from("profiles")
-          .select("id, username, first_name, last_name")
-          .in("id", userIds);
-        
-        (profiles || []).forEach((p: any) => {
-          profilesMap[p.id] = p.username || `${p.first_name || ''} ${p.last_name || ''}`.trim() || "Unknown User";
-        });
-      }
-      
-      if (bookingIds.length > 0) {
-        const { data: hotelData } = await supabase
-          .from("hotel_bookings")
-          .select("*, own_hotels(name), another_hotels(name)")
-          .in("booking_id", bookingIds);
-        
-        // Get room names for UUIDs
-        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        const roomIds = [...new Set((hotelData || []).map((hb: any) => hb.room_type).filter((rt: any) => rt && uuidRegex.test(rt)))];
-        let roomsMap: Record<string, any> = {};
-        
-        if (roomIds.length > 0) {
-          const { data: roomsData } = await supabase.from("rooms").select("id, room_type, room_number").in("id", roomIds);
-          roomsMap = (roomsData || []).reduce((acc: Record<string, any>, r: any) => ({ ...acc, [r.id]: { name: r.room_type || r.room_number, room_number: r.room_number } }), {});
-        }
-        
-        // Map hotel bookings to their booking_id with resolved room names.
-        // Only own-hotel rows belong on this page; another-hotel rows live on
-        // the Another Hotel module page with their own price.
-        const hotelBookingsMap: Record<string, any> = {};
-        hotelData?.filter((hb: any) => hb.own_hotel_id).forEach((hb: any) => {
-          const isUuid = hb.room_type && uuidRegex.test(hb.room_type);
-          const roomInfo = isUuid ? roomsMap[hb.room_type] : null;
-          hotelBookingsMap[hb.booking_id] = {
-            hotel_id: hb.own_hotel_id,
-            room_id: isUuid ? hb.room_type : null,
-            hotel_name: hb.own_hotels?.name || null,
-            room_type: isUuid ? (roomInfo?.name || hb.room_type) : hb.room_type,
-            room_number: parseHotelNotes(hb.notes).roomNumber || roomInfo?.room_number || null,
-            number_of_rooms: hb.number_of_rooms,
-            total_amount: Number(hb.total_amount) || 0,
-            check_in_date: hb.check_in_date,
-            check_out_date: hb.check_out_date,
-            package: parseHotelNotes(hb.notes).packageText || null
-          };
-        });
+      .order("created_at", { ascending: false })
+    );
+    if (error) throw error;
+    if (!data?.length) return [];
 
-        // Own-hotel received payment = payments not attributed to another module
-        const { data: paymentRows } = await supabase
-          .from("payments")
-          .select("booking_id, amount, payment_type")
-          .in("booking_id", bookingIds);
-        const ownPaidMap: Record<string, number> = {};
-        (paymentRows || []).forEach((p: any) => {
-          if (!isOwnHotelPayment(p.payment_type)) return;
-          ownPaidMap[p.booking_id] = (ownPaidMap[p.booking_id] || 0) + (Number(p.amount) || 0);
-        });
+    // Fetch hotel bookings to show hotel and room names
+    const bookingIds = data.map(b => b.id);
 
-        // Attach hotel info and username to bookings
-        const bookingsWithHotelInfo = (data || []).map(b => {
-          const info = hotelBookingsMap[b.id] || null;
-          const ownTotal = info ? info.total_amount : 0;
-          const ownPaid = ownPaidMap[b.id] || 0;
-          return {
-            ...b,
-            hotel_info: info,
-            own_total_amount: ownTotal,
-            own_paid_amount: ownPaid,
-            own_due_amount: paymentBalance(ownTotal, ownPaid),
-            created_by_name: b.created_by ? (profilesMap[b.created_by] || "Unknown User") : "-"
-          };
-        });
-        setBookings(bookingsWithHotelInfo);
+    // Fetch profiles for created_by users
+    const userIds = [...new Set(data.map(b => b.created_by).filter(Boolean))];
+    const profilesMap: Record<string, string> = {};
 
-      } else {
-        // Attach username even without hotel info
-        const bookingsWithUsernames = (data || []).map(b => ({
-          ...b,
-          created_by_name: b.created_by ? (profilesMap[b.created_by] || "Unknown User") : "-"
-        }));
-        setBookings(bookingsWithUsernames);
-      }
+    if (userIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, username, first_name, last_name")
+        .in("id", userIds);
+
+      (profiles || []).forEach((p: any) => {
+        profilesMap[p.id] = p.username || `${p.first_name || ''} ${p.last_name || ''}`.trim() || "Unknown User";
+      });
     }
+
+    const { data: hotelData, error: hotelError } = await retryRead(() => supabase
+      .from("hotel_bookings")
+      .select("*, own_hotels(name), another_hotels(name)")
+      .in("booking_id", bookingIds)
+    );
+    if (hotelError) throw hotelError;
+
+    // Get room names for UUIDs
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const roomIds = [...new Set((hotelData || []).map((hb: any) => hb.room_type).filter((rt: any) => rt && uuidRegex.test(rt)))];
+    let roomsMap: Record<string, any> = {};
+
+    if (roomIds.length > 0) {
+      const { data: roomsData } = await supabase.from("rooms").select("id, room_type, room_number").in("id", roomIds);
+      roomsMap = (roomsData || []).reduce((acc: Record<string, any>, r: any) => ({ ...acc, [r.id]: { name: r.room_type || r.room_number, room_number: r.room_number } }), {});
+    }
+
+    // Map hotel bookings to their booking_id with resolved room names.
+    // Only own-hotel rows belong on this page; another-hotel rows live on
+    // the Another Hotel module page with their own price.
+    const hotelBookingsMap: Record<string, any> = {};
+    hotelData?.filter((hb: any) => hb.own_hotel_id).forEach((hb: any) => {
+      const isUuid = hb.room_type && uuidRegex.test(hb.room_type);
+      const roomInfo = isUuid ? roomsMap[hb.room_type] : null;
+      hotelBookingsMap[hb.booking_id] = {
+        hotel_id: hb.own_hotel_id,
+        room_id: isUuid ? hb.room_type : null,
+        hotel_name: hb.own_hotels?.name || null,
+        room_type: isUuid ? (roomInfo?.name || hb.room_type) : hb.room_type,
+        room_number: parseHotelNotes(hb.notes).roomNumber || roomInfo?.room_number || null,
+        number_of_rooms: hb.number_of_rooms,
+        total_amount: Number(hb.total_amount) || 0,
+        check_in_date: hb.check_in_date,
+        check_out_date: hb.check_out_date,
+        package: parseHotelNotes(hb.notes).packageText || null
+      };
+    });
+
+    // Own-hotel received payment = payments not attributed to another module
+    const { data: paymentRows, error: paymentError } = await retryRead(() => supabase
+      .from("payments")
+      .select("booking_id, amount, payment_type")
+      .in("booking_id", bookingIds)
+    );
+    if (paymentError) throw paymentError;
+    const ownPaidMap: Record<string, number> = {};
+    (paymentRows || []).forEach((p: any) => {
+      if (!isOwnHotelPayment(p.payment_type)) return;
+      ownPaidMap[p.booking_id] = (ownPaidMap[p.booking_id] || 0) + (Number(p.amount) || 0);
+    });
+
+    // Attach hotel info and username to bookings
+    return data.map(b => {
+      const info = hotelBookingsMap[b.id] || null;
+      const ownTotal = info ? info.total_amount : 0;
+      const ownPaid = ownPaidMap[b.id] || 0;
+      return {
+        ...b,
+        hotel_info: info,
+        own_total_amount: ownTotal,
+        own_paid_amount: ownPaid,
+        own_due_amount: paymentBalance(ownTotal, ownPaid),
+        created_by_name: b.created_by ? (profilesMap[b.created_by] || "Unknown User") : "-"
+      };
+    });
+  };
+
+  const fetchBookings = async () => {
+    const request = ++bookingRequest.current;
+    setBookingLoadStatus("loading");
+    try {
+      const rows = await loadBookings();
+      if (request !== bookingRequest.current) return;
+      setBookings(rows);
+      setBookingLoadStatus("ready");
+    } catch (error) {
+      if (request !== bookingRequest.current) return;
+      console.error("Failed to load bookings", error);
+      setBookingLoadStatus("error");
+    }
+  };
+
+  const reloadBookingList = () => {
+    void fetchBookings();
+    void fetchAgents();
+  };
+
+  const resetBookingSearch = () => {
+    setFilters(getInitialBookingFilters());
+    reloadBookingList();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1282,6 +1305,12 @@ export default function Bookings() {
     pagination.resetPage();
   }, [searchTerm, filters]);
 
+  useEffect(() => {
+    if (pagination.currentPage > Math.max(1, pagination.totalPages)) {
+      pagination.goToPage(pagination.totalPages);
+    }
+  }, [pagination.currentPage, pagination.totalPages]);
+
   const months = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
   const days = Array.from({ length: 31 }, (_, i) => (i + 1).toString());
   const currentYear = new Date().getFullYear();
@@ -1848,6 +1877,15 @@ export default function Bookings() {
     }
   };
 
+  const bookingListMessage = bookingLoadStatus === "loading" ? (
+    <span role="status">Loading bookings…</span>
+  ) : bookingLoadStatus === "error" ? (
+    <div role="alert">
+      Couldn’t load bookings.{" "}
+      <button type="button" className="font-medium underline" onClick={reloadBookingList}>Try again</button>
+    </div>
+  ) : filteredBookings.length === 0 ? "No bookings found" : null;
+
   return (
     <div className="bookings-page min-h-screen bg-background">
       <div className="print:hidden">
@@ -1860,7 +1898,7 @@ export default function Bookings() {
             <div className="flex gap-2">
               {!showForm && (
                 <Button
-                  onClick={() => {/* View all logic */}}
+                  onClick={resetBookingSearch}
                   variant="outline"
                   size="sm"
                   className="bg-white/10 border-white/40 text-white hover:bg-white/20 hover:text-white"
@@ -3134,7 +3172,7 @@ export default function Bookings() {
                 <div style={{ border: "1px solid #ccc", marginBottom: 0 }}>
                   <div style={{ backgroundColor: "#b44a50", color: "#fff", padding: "4px 10px", fontSize: 11, fontWeight: "bold", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <span>Search</span>
-                    <span onClick={() => { setFilters(getInitialBookingFilters()); fetchBookings(); }} style={{ color: "#fff", cursor: "pointer", textDecoration: "underline", fontSize: 11 }}>View All Records</span>
+                    <span onClick={resetBookingSearch} style={{ color: "#fff", cursor: "pointer", textDecoration: "underline", fontSize: 11 }}>View All Records</span>
                   </div>
                   <div style={{ backgroundColor: "#fff", borderTop: "1px solid #ccc", width: "100%", boxSizing: "border-box", fontSize: 11 }}>
                     {/* Row 1: Date */}
@@ -3237,8 +3275,8 @@ export default function Bookings() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredBookings.length === 0 ? (
-                        <tr><td colSpan={9} style={{ border: "1px solid #ddd", padding: "20px 8px", textAlign: "center", color: "#999", fontSize: 11 }}>No bookings found</td></tr>
+                      {bookingListMessage ? (
+                        <tr><td colSpan={9} style={{ border: "1px solid #ddd", padding: "20px 8px", textAlign: "center", color: "#999", fontSize: 11 }}>{bookingListMessage}</td></tr>
                       ) : (
                         pagination.paginatedItems.map((booking: any, index: number) => (
                           <tr key={booking.id} style={{ backgroundColor: index % 2 === 0 ? "#fff" : "#f6f0f0" }}>
@@ -3300,12 +3338,14 @@ export default function Bookings() {
                     </tbody>
                   </table>
                 </ZoomableTable>
+                {bookingLoadStatus === "ready" && <>
                 <div style={{ padding: "6px 10px", fontSize: 11, fontFamily: "Arial, Helvetica, sans-serif", color: "#c00", fontStyle: "italic" }}>
                   <strong>Total Booking Price :</strong> Rs. {summaryTotals.total.toLocaleString('en-IN')} /-&nbsp;&nbsp;&nbsp;&nbsp;
                   <strong>Total Received Payment :</strong> Rs. {summaryTotals.paid.toLocaleString('en-IN')} /-&nbsp;&nbsp;&nbsp;&nbsp;
                   <strong>Net Balance :</strong> Rs. {summaryTotals.due.toLocaleString('en-IN')} /-
                 </div>
                 <TablePagination currentPage={pagination.currentPage} totalPages={pagination.totalPages} onPageChange={pagination.goToPage} totalItems={pagination.totalItems} startIndex={pagination.startIndex} endIndex={pagination.endIndex} />
+                </>}
               </div>
             ) : (
             <>
@@ -3396,7 +3436,7 @@ export default function Bookings() {
                 </div>
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => fetchBookings()} style={legacySearchButtonStyle}>Search</button>
-                  <button type="button" onClick={() => { setFilters(getInitialBookingFilters()); fetchBookings(); }} style={{ ...legacySearchButtonStyle, backgroundColor: "#e2e8f0", color: "#333" }}>View All Records</button>
+                  <button type="button" onClick={resetBookingSearch} style={{ ...legacySearchButtonStyle, backgroundColor: "#e2e8f0", color: "#333" }}>View All Records</button>
                 </div>
               </div>
             </div>
@@ -3418,8 +3458,8 @@ export default function Bookings() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredBookings.length === 0 ? (
-                        <tr><td colSpan={9} className="border border-[#c99] px-4 py-8 text-center text-muted-foreground">No bookings found</td></tr>
+                      {bookingListMessage ? (
+                        <tr><td colSpan={9} className="border border-[#c99] px-4 py-8 text-center text-muted-foreground">{bookingListMessage}</td></tr>
                       ) : (
                         pagination.paginatedItems.map((booking, index) => (
                           <tr key={booking.id} style={{ backgroundColor: "#F5E6E0" }}>
@@ -3486,6 +3526,7 @@ export default function Bookings() {
                     </tbody>
                   </table>
                 </ZoomableTable>
+                {bookingLoadStatus === "ready" && <>
                 <div className="p-3 space-y-1 border-t border-[#c99]" style={{ backgroundColor: "#F5E6E0" }}>
                   <div className="font-semibold text-sm">Total Booking Price : Rs. {summaryTotals.total.toLocaleString('en-IN')} /-</div>
                   <div className="flex gap-8 text-sm">
@@ -3494,6 +3535,7 @@ export default function Bookings() {
                   </div>
                 </div>
                 <TablePagination currentPage={pagination.currentPage} totalPages={pagination.totalPages} onPageChange={pagination.goToPage} totalItems={pagination.totalItems} startIndex={pagination.startIndex} endIndex={pagination.endIndex} />
+                </>}
               </CardContent>
             </Card>
             </>

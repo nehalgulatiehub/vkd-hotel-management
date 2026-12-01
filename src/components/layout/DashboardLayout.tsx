@@ -143,7 +143,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [loading, setLoading] = useState(true);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const { hasMenuAccess, isAdmin, isAccount } = useAuthContext();
+  const { hasMenuAccess, loading: permissionsLoading, permissionsError, refreshPermissions } = useAuthContext();
 
   const currentDate = format(new Date(), "dd/MM/yyyy");
 
@@ -287,7 +287,18 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         )}
 
         {/* Main Content */}
-        <main className="flex-1 min-w-0 overflow-x-auto">{children}</main>
+        <main className="flex-1 min-w-0 overflow-x-auto">
+          {permissionsLoading ? (
+            <p role="status" className="p-4 text-sm">Loading access permissions…</p>
+          ) : permissionsError ? (
+            <div role="alert" className="p-4 text-sm">
+              Couldn’t load your access permissions.{" "}
+              <button type="button" className="font-medium underline" onClick={() => void refreshPermissions()}>
+                Try again
+              </button>
+            </div>
+          ) : children}
+        </main>
       </div>
     </div>
   );

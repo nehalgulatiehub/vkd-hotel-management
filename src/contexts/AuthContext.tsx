@@ -8,6 +8,7 @@ interface AuthContextType {
   roles: AppRole[];
   menuPermissions: string[];
   loading: boolean;
+  permissionsError: boolean;
   hasRole: (role: AppRole) => boolean;
   hasAnyRole: (roles: AppRole[]) => boolean;
   isAdmin: () => boolean;

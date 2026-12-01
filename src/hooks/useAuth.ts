@@ -1,130 +1,112 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { User, Session } from "@supabase/supabase-js";
+import { retryRead } from "@/integrations/supabase/retryRead";
+import type { Session } from "@supabase/supabase-js";
 import { isCashPaymentMode } from "@/utils/paymentMode";
 
 export type AppRole = "admin" | "front_desk" | "housekeeping" | "manager" | "account";
 
-interface AuthState {
-  user: User | null;
-  session: Session | null;
+interface Permissions {
+  userId: string | undefined;
   roles: AppRole[];
   menuPermissions: string[];
-  loading: boolean;
+  status: "loading" | "ready" | "error";
 }
 
+const emptyPermissions: Permissions = {
+  userId: undefined,
+  roles: [],
+  menuPermissions: [],
+  status: "loading",
+};
+
 export function useAuth() {
-  const [authState, setAuthState] = useState<AuthState>({
-    user: null,
-    session: null,
-    roles: [],
-    menuPermissions: [],
-    loading: true,
-  });
-
-  const fetchUserPermissions = useCallback(async (userId: string) => {
-    // Fetch roles
-    const { data: rolesData } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", userId);
-
-    const roles = (rolesData?.map((r) => r.role as AppRole) || []);
-
-    // Fetch menu permissions
-    const { data: menuData } = await supabase
-      .from("user_menu_permissions")
-      .select("menu_key")
-      .eq("user_id", userId);
-
-    const menuPermissions = (menuData?.map((m) => m.menu_key) || []);
-
-    return { roles, menuPermissions };
-  }, []);
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [permissions, setPermissions] = useState(emptyPermissions);
+  const permissionRequest = useRef(0);
+  const user = session?.user ?? null;
+  const userId = user?.id;
+  const currentPermissions = permissions.userId === userId ? permissions : emptyPermissions;
+  const { roles, menuPermissions, status } = currentPermissions;
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setAuthState((prev) => ({
-          ...prev,
-          session,
-          user: session?.user ?? null,
-        }));
-
-        if (session?.user) {
-          setTimeout(async () => {
-            const { roles, menuPermissions } = await fetchUserPermissions(session.user.id);
-            setAuthState((prev) => ({
-              ...prev,
-              roles,
-              menuPermissions,
-              loading: false,
-            }));
-          }, 0);
-        } else {
-          setAuthState((prev) => ({
-            ...prev,
-            roles: [],
-            menuPermissions: [],
-            loading: false,
-          }));
-        }
-      }
+      (_event, nextSession) => setSession(nextSession)
     );
-
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (session?.user) {
-        const { roles, menuPermissions } = await fetchUserPermissions(session.user.id);
-        setAuthState({
-          session,
-          user: session.user,
-          roles,
-          menuPermissions,
-          loading: false,
-        });
-      } else {
-        setAuthState((prev) => ({ ...prev, loading: false }));
-      }
-    });
-
     return () => subscription.unsubscribe();
-  }, [fetchUserPermissions]);
+  }, []);
+
+  const refreshPermissions = useCallback(async () => {
+    if (!userId) {
+      setPermissions(emptyPermissions);
+      return;
+    }
+    const request = ++permissionRequest.current;
+    setPermissions({ ...emptyPermissions, userId });
+    try {
+      const [roleResult, menuResult] = await Promise.all([
+        retryRead(() => supabase.from("user_roles").select("role").eq("user_id", userId)),
+        retryRead(() => supabase.from("user_menu_permissions").select("menu_key").eq("user_id", userId)),
+      ]);
+      if (request !== permissionRequest.current) return;
+      const error = roleResult.error || menuResult.error;
+      if (error) throw error;
+      setPermissions({
+        userId,
+        roles: (roleResult.data ?? []).map((row) => row.role as AppRole),
+        menuPermissions: (menuResult.data ?? []).map((row) => row.menu_key),
+        status: "ready",
+      });
+    } catch (error) {
+      if (request !== permissionRequest.current) return;
+      console.error("Failed to load user permissions", error);
+      setPermissions({ ...emptyPermissions, userId, status: "error" });
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    // Run permission queries outside the auth callback so they can access the session.
+    void refreshPermissions();
+    return () => {
+      permissionRequest.current++;
+    };
+  }, [refreshPermissions]);
 
   const hasRole = useCallback(
-    (role: AppRole) => authState.roles.includes(role),
-    [authState.roles]
+    (role: AppRole) => roles.includes(role),
+    [roles]
   );
 
   const hasAnyRole = useCallback(
-    (roles: AppRole[]) => roles.some((role) => authState.roles.includes(role)),
-    [authState.roles]
+    (requiredRoles: AppRole[]) => requiredRoles.some((role) => roles.includes(role)),
+    [roles]
   );
 
   const isAdmin = useCallback(
-    () => authState.roles.includes("admin"),
-    [authState.roles]
+    () => roles.includes("admin"),
+    [roles]
   );
 
   const isAccount = useCallback(
-    () => authState.roles.includes("account"),
-    [authState.roles]
+    () => roles.includes("account"),
+    [roles]
   );
 
   const hasMenuAccess = useCallback(
     (menuKey: string) => {
       // Admin has access to all menus
-      if (authState.roles.includes("admin")) return true;
+      if (roles.includes("admin")) return true;
       // Account users: strictly filtered by assigned permissions
-      return authState.menuPermissions.includes(menuKey);
+      return menuPermissions.includes(menuKey);
     },
-    [authState.roles, authState.menuPermissions]
+    [roles, menuPermissions]
   );
 
 
   const canApprovePayment = useCallback(
     (paymentMode: string, cityName?: string | null) => {
-      if (authState.roles.includes("admin")) return true;
-      if (authState.roles.includes("account")) {
+      if (roles.includes("admin")) return true;
+      if (roles.includes("account")) {
         // Account can approve all payments except cash where the city is Delhi
         const isCash = isCashPaymentMode(paymentMode);
         const isDelhi = (cityName || "").toLowerCase() === "delhi";
@@ -132,18 +114,16 @@ export function useAuth() {
       }
       return false;
     },
-    [authState.roles]
+    [roles]
   );
 
-  const refreshPermissions = useCallback(async () => {
-    if (authState.user) {
-      const { roles, menuPermissions } = await fetchUserPermissions(authState.user.id);
-      setAuthState((prev) => ({ ...prev, roles, menuPermissions }));
-    }
-  }, [authState.user, fetchUserPermissions]);
-
   return {
-    ...authState,
+    user,
+    session: session ?? null,
+    roles,
+    menuPermissions,
+    loading: session === undefined || (!!userId && status === "loading"),
+    permissionsError: !!userId && status === "error",
     hasRole,
     hasAnyRole,
     isAdmin,
