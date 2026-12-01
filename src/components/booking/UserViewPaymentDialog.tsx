@@ -1,4 +1,3 @@
-import { isApprovedPayment } from "@/utils/paymentPermissions";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { useAuthContext } from "@/contexts/AuthContext";
 import { useState, useEffect } from "react";
@@ -349,7 +348,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
   };
 
   const handleEditPayment = (payment: PaymentRecord) => {
-    if (!canManagePayments || isApprovedPayment(payment.status)) return;
+    if (!canManagePayments) return;
     setEditingPayment(payment);
     setEditPaymentAmount(String(payment.payment));
     setEditPaymentMode(payment.mode);
@@ -359,7 +358,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
   };
 
   const handleEditPaymentSave = async () => {
-    if (!canManagePayments || !editingPayment || isApprovedPayment(editingPayment.status)) return;
+    if (!canManagePayments || !editingPayment) return;
     
     try {
       const { error } = await supabase
@@ -389,7 +388,6 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
 
   const handleDeletePayment = async () => {
     if (!canManagePayments || !deletingPaymentId) return;
-    if (Object.values(paymentsByType).flat().some(p => p.id === deletingPaymentId && isApprovedPayment(p.status))) return;
     
     try {
       const { error } = await supabase
@@ -533,7 +531,6 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
                                     </span>
                                   </TableCell>
                                   {canManagePayments && <TableCell className="text-center">
-                                    {isApprovedPayment(payment.status) ? <span className="text-xs text-gray-500">Approved — locked</span> : (
                                     <div className="flex items-center justify-center gap-1">
                                       <button
                                         onClick={() => handleEditPayment(payment)}
@@ -552,7 +549,6 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
                                         Delete
                                       </button>
                                     </div>
-                                    )}
                                   </TableCell>}
                                 </TableRow>
                               ))}
@@ -570,7 +566,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
       </Dialog>
 
       {/* Edit Payment Dialog */}
-      <Dialog open={editDialogOpen && canManagePayments && !isApprovedPayment(editingPayment?.status)} onOpenChange={setEditDialogOpen}>
+      <Dialog open={editDialogOpen && canManagePayments} onOpenChange={setEditDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Edit Payment</DialogTitle>

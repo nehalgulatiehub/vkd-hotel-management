@@ -1,4 +1,3 @@
-import { isApprovedPayment } from "@/utils/paymentPermissions";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -82,9 +81,9 @@ export default function HotelPayments() {
 
   const totalPayments = filteredPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
   const { paginatedItems, currentPage, totalPages, goToPage, totalItems, startIndex, endIndex } = usePagination(filteredPayments);
-  const visibleIds = paginatedItems.filter(payment => !isApprovedPayment(payment.approval_status)).map(payment => payment.id as string);
+  const visibleIds = paginatedItems.map(payment => payment.id as string);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id));
-  const selectedPayments = payments.filter(payment => selectedIds.has(payment.id) && !isApprovedPayment(payment.approval_status));
+  const selectedPayments = payments.filter(payment => selectedIds.has(payment.id));
   const selectedApprovedCount = selectedPayments.filter(payment => payment.approval_status?.toLowerCase() === "approved").length;
   const selectedAmount = selectedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
   const sty = filterSelectStyle;
@@ -102,7 +101,7 @@ export default function HotelPayments() {
   });
 
   const openEdit = (payment: HotelPayment) => {
-    if (!canManage || isApprovedPayment(payment.approval_status)) return;
+    if (!canManage) return;
     setEditingPayment(payment);
     setEditAmount(String(payment.amount));
     setEditDate(payment.payment_date || "");
@@ -113,7 +112,7 @@ export default function HotelPayments() {
 
   const saveEdit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canManage || !editingPayment || isApprovedPayment(editingPayment.approval_status) || !isAnotherHotelPayout(editingPayment)) return;
+    if (!canManage || !editingPayment || !isAnotherHotelPayout(editingPayment)) return;
     const amount = Number(editAmount);
     if (!Number.isFinite(amount) || amount <= 0 || !editDate || !editMode.trim()) {
       toast.error("Enter a valid amount, date, and payment mode");
@@ -195,7 +194,7 @@ export default function HotelPayments() {
                 <td>{paymentModeLabel(payment.payment_mode)}</td>
                 <td>{payment.reference_number || ""}</td>
                 <td>{payment.notes || `Rs ${payment.amount?.toLocaleString("en-IN")} paid`}</td>
-                {canManage && <><td>{isApprovedPayment(payment.approval_status) ? "Approved — locked" : <button type="button" className="hotel-payments-edit" onClick={() => openEdit(payment)}>Edit</button>}</td><td><input type="checkbox" disabled={isApprovedPayment(payment.approval_status)} aria-label={`Select payment from ${payment.hotel_name || "another hotel"} dated ${payment.payment_date || "unknown"}`} checked={selectedIds.has(payment.id)} onChange={() => togglePayment(payment.id)} /></td></>}
+                {canManage && <><td><button type="button" className="hotel-payments-edit" onClick={() => openEdit(payment)}>Edit</button></td><td><input type="checkbox" aria-label={`Select payment from ${payment.hotel_name || "another hotel"} dated ${payment.payment_date || "unknown"}`} checked={selectedIds.has(payment.id)} onChange={() => togglePayment(payment.id)} /></td></>}
               </tr>
             ))}
           </tbody>
@@ -203,7 +202,7 @@ export default function HotelPayments() {
       </div>
       <div className="hotel-payments-footer"><span>Total: Rs. {totalPayments.toLocaleString("en-IN")}/-</span>{canManage && <><span>{selectedPayments.length} selected</span><button type="button" disabled={selectedPayments.length === 0} onClick={() => setDeleteOpen(true)}>Delete selected</button></>}</div>
       {totalPages > 1 && <TablePagination currentPage={currentPage} totalPages={totalPages} onPageChange={page => { clearSelection(); goToPage(page); }} totalItems={totalItems} startIndex={startIndex} endIndex={endIndex} />}
-      <Dialog open={canManage && !!editingPayment && !isApprovedPayment(editingPayment.approval_status)} onOpenChange={open => { if (!open && !saving) setEditingPayment(null); }}>
+      <Dialog open={canManage && !!editingPayment} onOpenChange={open => { if (!open && !saving) setEditingPayment(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Edit Another Hotel Payment</DialogTitle></DialogHeader>
           <form onSubmit={saveEdit} style={{ display: "grid", gap: 10, fontSize: 13 }}>

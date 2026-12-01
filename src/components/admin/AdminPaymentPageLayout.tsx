@@ -15,7 +15,9 @@ import { reversePaymentOnRejection } from "@/utils/paymentSync";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { ZoomableTable } from "@/components/ui/ZoomableTable";
-import { isCashPaymentMode, paymentModeLabel } from "@/utils/paymentMode";
+import { formatDisplayDate } from "@/utils/dateFormat";
+import { matchesPaymentDate, matchesPaymentReference, paymentSearchDate } from "@/utils/adminPaymentSearch";
+import { isCashPaymentMode, matchesPaymentMode, paymentModeLabel } from "@/utils/paymentMode";
 
 export interface PaymentWithDetails {
   id: string;
@@ -29,6 +31,7 @@ export interface PaymentWithDetails {
   booking: {
     id: string;
     booking_number: string;
+    reference: string | null;
     created_at?: string | null;
     check_in_date: string;
     check_out_date: string;
@@ -90,7 +93,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [rejectingPaymentId, setRejectingPaymentId] = useState<string | null>(null);
   const [rejectLoading, setRejectLoading] = useState(false);
-  const [appliedFilter, setAppliedFilter] = useState(false);
+  const [appliedDateRange, setAppliedDateRange] = useState<{ from: string; to: string } | null>(null);
   const [restrictedCityIds, setRestrictedCityIds] = useState<Set<string>>(new Set());
 
   // View Booking Details dialog state
@@ -144,42 +147,30 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
 
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const days = Array.from({ length: 31 }, (_, i) => i + 1);
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 10 }, (_, i) => currentYear - 5 + i);
 
   const filteredPayments = payments.filter(payment => {
     const matchesCustomer = !searchCustomer ||
       payment.booking?.customer_name?.toLowerCase().includes(searchCustomer.toLowerCase()) ||
       payment.booking?.booking_number?.toLowerCase().includes(searchCustomer.toLowerCase());
-    const matchesMode = filterPaymentMode === "all" || payment.payment_mode?.toLowerCase() === filterPaymentMode.toLowerCase();
+    const matchesMode = filterPaymentMode === "all" || (filterPaymentMode === "cash"
+      ? isCashPaymentMode(payment.payment_mode)
+      : matchesPaymentMode(payment.payment_mode, filterPaymentMode));
     const matchesUser = filterUser === "all" || payment.created_by_profile?.username === filterUser || payment.created_by_profile?.first_name === filterUser;
     const matchesAgent = filterAgent === "all" || payment.booking?.agent?.name === filterAgent;
     const matchesHotel = filterHotel === "all" || payment.hotel_info?.hotel_name === filterHotel;
     const matchesRoom = filterRoom === "all" || payment.hotel_info?.room_type === filterRoom;
     const matchesPlace = filterPaymentPlace === "all" || payment.city_info?.name === filterPaymentPlace;
-    const matchesReference = !filterReference || payment.reference_number?.toLowerCase().includes(filterReference.toLowerCase());
-    const matchesNFT = !filterNFTCode || payment.reference_number?.toLowerCase().includes(filterNFTCode.toLowerCase());
+    const matchesReference = matchesPaymentReference(payment, filterReference, filterNFTCode);
     const matchesType = filterType === "all" ||
       (filterType === "agent" && payment.booking?.agent) ||
       (filterType === "direct" && !payment.booking?.agent);
 
-    let matchesDate = true;
-    if (appliedFilter && searchWithDate === "yes") {
-      const dateField = approvalStatus === "approved" ? payment.approved_at : payment.payment_date;
-      const payDate = dateField ? new Date(dateField) : null;
-      if (payDate) {
-        const from = new Date(parseInt(fromYear), parseInt(fromMonth) - 1, parseInt(fromDay));
-        const to = new Date(parseInt(toYear), parseInt(toMonth) - 1, parseInt(toDay), 23, 59, 59);
-        matchesDate = payDate >= from && payDate <= to;
-      } else {
-        matchesDate = false;
-      }
-    }
+    const matchesDate = matchesPaymentDate(payment, approvalStatus, appliedDateRange);
 
-    return matchesCustomer && matchesMode && matchesDate && matchesUser && matchesAgent && matchesHotel && matchesRoom && matchesPlace && matchesReference && matchesNFT && matchesType;
+    return matchesCustomer && matchesMode && matchesDate && matchesUser && matchesAgent && matchesHotel && matchesRoom && matchesPlace && matchesReference && matchesType;
   });
 
-  const { paginatedItems, currentPage, totalPages, goToPage, totalItems, startIndex, endIndex } = usePagination(filteredPayments, { itemsPerPage: 15 });
+  const { paginatedItems, currentPage, totalPages, goToPage, resetPage, totalItems, startIndex, endIndex } = usePagination(filteredPayments, { itemsPerPage: 15 });
   const totalPaymentAmount = filteredPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
 
   useEffect(() => {
@@ -219,7 +210,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
     try {
       let query = supabase
         .from("payments")
-        .select(`id, amount, payment_mode, payment_date, reference_number, approval_status, approved_at, created_at, created_by, city_id, hotel_id, direct_hotel:another_hotels!payments_hotel_id_fkey(name, city_id, cities(name)), booking:bookings(id, booking_number, created_at, check_in_date, check_out_date, customer_name, contact_no, total_amount, adults, children, address, agent:agents(name, company_name))`);
+        .select(`id, amount, payment_mode, payment_date, reference_number, approval_status, approved_at, created_at, created_by, city_id, hotel_id, direct_hotel:another_hotels!payments_hotel_id_fkey(name, city_id, cities(name)), booking:bookings(id, booking_number, reference, created_at, check_in_date, check_out_date, customer_name, contact_no, total_amount, adults, children, address, agent:agents(name, company_name))`);
       
       if (paymentType) {
         query = Array.isArray(paymentType)
@@ -291,7 +282,21 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
     }
   };
 
-  const handleSearch = () => { setAppliedFilter(true); };
+  const handleSearch = () => {
+    if (searchWithDate === "yes") {
+      const from = paymentSearchDate(fromYear, fromMonth, fromDay);
+      const to = paymentSearchDate(toYear, toMonth, toDay);
+      if (!from || !to || from > to) {
+        toast.error("Enter a valid date range, with From on or before To");
+        return;
+      }
+      setAppliedDateRange({ from, to });
+    } else {
+      setAppliedDateRange(null);
+    }
+    resetPage();
+    setSelectedPayments(new Set());
+  };
   const handleViewAll = () => {
     setSearchWithDate("no");
     setFilterType("all");
@@ -305,7 +310,9 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
     setFilterPaymentPlace("all");
     setFilterPaymentMode("all");
     setFilterNFTCode("");
-    setAppliedFilter(false);
+    setAppliedDateRange(null);
+    resetPage();
+    setSelectedPayments(new Set());
   };
 
   const handleSelectPayment = (paymentId: string, checked: boolean) => {
@@ -443,23 +450,23 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
             <div style={{ ...filterRowStyle, gridTemplateColumns: "auto auto 1fr", borderBottom: "1px solid #ccc" }}>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>From :</label>
-                <select value={fromMonth} onChange={e => setFromMonth(e.target.value)} style={{ ...sty, width: 60 }}>
+                <select aria-label="From month" value={fromMonth} onChange={e => setFromMonth(e.target.value)} style={{ ...sty, width: 60 }}>
                   {months.map((m, i) => <option key={i} value={String(i + 1)}>{m}</option>)}
                 </select>
-                <select value={fromDay} onChange={e => setFromDay(e.target.value)} style={{ ...sty, width: 45 }}>
+                <select aria-label="From day" value={fromDay} onChange={e => setFromDay(e.target.value)} style={{ ...sty, width: 45 }}>
                   {days.map(d => <option key={d} value={String(d)}>{d}</option>)}
                 </select>
-                <input type="text" value={fromYear} onChange={e => setFromYear(e.target.value)} style={{ ...sty, width: 50 }} />
+                <input type="text" aria-label="From year" value={fromYear} onChange={e => setFromYear(e.target.value)} style={{ ...sty, width: 50 }} />
               </div>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>To :</label>
-                <select value={toMonth} onChange={e => setToMonth(e.target.value)} style={{ ...sty, width: 60 }}>
+                <select aria-label="To month" value={toMonth} onChange={e => setToMonth(e.target.value)} style={{ ...sty, width: 60 }}>
                   {months.map((m, i) => <option key={i} value={String(i + 1)}>{m}</option>)}
                 </select>
-                <select value={toDay} onChange={e => setToDay(e.target.value)} style={{ ...sty, width: 45 }}>
+                <select aria-label="To day" value={toDay} onChange={e => setToDay(e.target.value)} style={{ ...sty, width: 45 }}>
                   {days.map(d => <option key={d} value={String(d)}>{d}</option>)}
                 </select>
-                <input type="text" value={toYear} onChange={e => setToYear(e.target.value)} style={{ ...sty, width: 50 }} />
+                <input type="text" aria-label="To year" value={toYear} onChange={e => setToYear(e.target.value)} style={{ ...sty, width: 50 }} />
               </div>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>Search with Date :</label>
@@ -483,7 +490,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
               </div>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>Reference :</label>
-                <input type="text" value={filterReference} onChange={e => setFilterReference(e.target.value)} style={{ ...sty, flex: 1 }} />
+                <input type="text" aria-label="Reference" value={filterReference} onChange={e => setFilterReference(e.target.value)} style={{ ...sty, flex: 1 }} />
               </div>
             </div>
             <div style={{ ...filterRowStyle, gridTemplateColumns: "repeat(3, minmax(0, 1fr))", borderBottom: "1px solid #ccc" }}>
@@ -522,7 +529,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
               </div>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>Payment Place :</label>
-                <select value={filterPaymentPlace} onChange={e => setFilterPaymentPlace(e.target.value)} style={{ ...sty, flex: 1 }}>
+                <select aria-label="Payment Place" value={filterPaymentPlace} onChange={e => setFilterPaymentPlace(e.target.value)} style={{ ...sty, flex: 1 }}>
                   <option value="all">Select Place</option>
                   {cities.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
                 </select>
@@ -531,7 +538,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
             <div style={{ ...filterRowStyle, gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr) auto" }}>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>Payment Mode :</label>
-                <select value={filterPaymentMode} onChange={e => setFilterPaymentMode(e.target.value)} style={{ ...sty, flex: 1 }}>
+                <select aria-label="Payment Mode" value={filterPaymentMode} onChange={e => setFilterPaymentMode(e.target.value)} style={{ ...sty, flex: 1 }}>
                   <option value="all">---Select Mode---</option>
                   <option value="cash">Cash in Hand</option><option value="cash in hand">Cash In Hand (Legacy)</option>
                   <option value="Cash in Bank">Cash in Bank</option>
@@ -541,7 +548,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
               </div>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>NFT Code :</label>
-                <input type="text" value={filterNFTCode} onChange={e => setFilterNFTCode(e.target.value)} style={{ ...sty, flex: 1 }} />
+                <input type="text" aria-label="NFT Code" value={filterNFTCode} onChange={e => setFilterNFTCode(e.target.value)} style={{ ...sty, flex: 1 }} />
               </div>
               <button onClick={handleSearch} style={{ border: "1px solid #888", padding: "2px 12px", fontSize: 11, backgroundColor: "#f5f5f5", cursor: "pointer", height: 22 }}>Search</button>
             </div>
@@ -597,7 +604,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, color: "#606060", verticalAlign: "top" }}>
                       {approvalStatus === "approved"
                         ? (payment.approved_at ? format(new Date(payment.approved_at), "yyyy-MM-dd") : "N/A")
-                        : (payment.payment_date ? format(new Date(payment.payment_date), "dd/MM/yyyy") : "N/A")
+                        : formatDisplayDate(payment.payment_date, "N/A")
                       }
                     </td>
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, color: "#606060", verticalAlign: "top" }}>{payment.created_by_profile?.username || payment.created_by_profile?.first_name || "N/A"}</td>
@@ -676,6 +683,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
         open={showPaymentDialog}
         onOpenChange={setShowPaymentDialog}
         bookingId={selectedBookingId}
+        onPaymentUpdated={fetchPayments}
       />
 
       {/* Full Booking Details Dialog */}

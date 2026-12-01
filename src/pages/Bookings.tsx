@@ -1,4 +1,3 @@
-import { isApprovedPayment } from "@/utils/paymentPermissions";
 import { parseHotelNotes, serializeHotelNotes, parseVolvoDetails, serializeVolvoDetails } from "@/utils/bookingNotes";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { DateInput } from "@/components/ui/DateInput";
@@ -1439,7 +1438,7 @@ export default function Bookings() {
   const [showEditPaymentDialog, setShowEditPaymentDialog] = useState(false);
 
   const handleEditPaymentClick = (payment: any) => {
-    if (!isAdmin() || isApprovedPayment(payment.approval_status)) return;
+    if (!isAdmin()) return;
     setEditingPayment(payment);
     setEditPaymentAmount(payment.amount?.toString() || "");
     setEditPaymentMode(payment.payment_mode || "");
@@ -1473,7 +1472,7 @@ export default function Bookings() {
   };
 
   const handleEditPaymentSave = async () => {
-    if (!isAdmin() || isApprovedPayment(editingPayment?.approval_status)) return;
+    if (!isAdmin()) return;
     if (!editingPayment || !editPaymentAmount || !editPaymentMode) {
       toast.error("Please fill in required fields");
       return;
@@ -1510,7 +1509,7 @@ export default function Bookings() {
   };
 
   const handleDeletePayment = async (paymentId: string) => {
-    if (!isAdmin() || bookingPayments.some(p => p.id === paymentId && isApprovedPayment(p.approval_status))) return;
+    if (!isAdmin()) return;
     if (!window.confirm("Are you sure you want to delete this payment?")) {
       return;
     }
@@ -3733,7 +3732,7 @@ export default function Bookings() {
                           <td className="border border-border px-2 py-1.5">
                             <div className="flex flex-col items-center gap-0.5">
                               <span className="capitalize">{payment.approval_status || "Pending"}</span>
-                              {isAdmin() && !isApprovedPayment(payment.approval_status) && (
+                              {isAdmin() && (
                               <div className="flex gap-1">
                                 <button
                                   onClick={() => handleEditPaymentClick(payment)}
@@ -3769,6 +3768,7 @@ export default function Bookings() {
             open={showAdminViewPaymentDialog}
             onOpenChange={setShowAdminViewPaymentDialog}
             bookingId={selectedAdminBookingId}
+            onPaymentUpdated={fetchBookings}
           />
         ) : (
           <UserViewPaymentDialog
@@ -3911,7 +3911,7 @@ export default function Bookings() {
         </Dialog>
 
         {/* Edit Payment Dialog */}
-        <Dialog open={showEditPaymentDialog && isAdmin() && !isApprovedPayment(editingPayment?.approval_status)} onOpenChange={setShowEditPaymentDialog}>
+        <Dialog open={showEditPaymentDialog && isAdmin()} onOpenChange={setShowEditPaymentDialog}>
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>Edit Payment</DialogTitle>

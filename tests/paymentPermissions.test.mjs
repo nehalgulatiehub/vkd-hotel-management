@@ -36,6 +36,7 @@ test("only admins can edit or delete existing payments, including through broad 
         ('00000000-0000-0000-0000-000000000004', 'front_desk');
     `);
     await db.exec(await readFile(new URL("../supabase/migrations/20261130115752_admin_only_payment_edits.sql", import.meta.url), "utf8"));
+    await db.exec(await readFile(new URL("../supabase/migrations/20261201110111_allow_admin_to_manage_approved_payments.sql", import.meta.url), "utf8"));
     await db.exec("SET ROLE authenticated; SET request.jwt.claim.role = 'authenticated';");
     for (const suffix of [2, 3, 4, 5]) {
       await db.exec(`SET request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000${suffix}';`);
@@ -52,10 +53,15 @@ test("only admins can edit or delete existing payments, including through broad 
     await db.exec("INSERT INTO public.payments(id, amount) VALUES (2, 200); UPDATE public.payments SET approval_status = 'approved', approved_at = now(), updated_at = now() WHERE id = 2;");
     await db.exec("SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001'; UPDATE public.payments SET amount = 11500, payment_mode = 'Cash in Bank' WHERE id = 1;");
     assert.equal((await db.query("SELECT amount FROM public.payments WHERE id = 1")).rows[0].amount, "11500");
-    await assert.rejects(db.exec("UPDATE public.payments SET amount = 1 WHERE id = 2"), e => e.code === '42501');
-    await assert.rejects(db.exec("UPDATE public.payments SET amount = 1, approval_status = 'pending' WHERE id = 2"), e => e.code === '42501');
-    await assert.rejects(db.exec("DELETE FROM public.payments WHERE id = 2"), e => e.code === '42501');
-    await db.exec("UPDATE public.payments SET approval_status = 'pending' WHERE id = 2");
+    for (const suffix of [2, 3, 4, 5]) {
+      await db.exec(`SET request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000${suffix}';`);
+      await assert.rejects(db.exec("UPDATE public.payments SET amount = 1 WHERE id = 2"), e => e.code === '42501');
+      await assert.rejects(db.exec("UPDATE public.payments SET amount = 1, approval_status = 'pending' WHERE id = 2"), e => e.code === '42501');
+      assert.equal((await db.query("DELETE FROM public.payments WHERE id = 2 RETURNING id")).rows.length, 0);
+    }
+    await db.exec("SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';");
+    const { rows: [edited] } = await db.query("UPDATE public.payments SET amount = 150 WHERE id = 2 RETURNING amount, approval_status");
+    assert.deepEqual(edited, { amount: "150", approval_status: "approved" });
     assert.equal((await db.query("DELETE FROM public.payments WHERE id = 2 RETURNING id")).rows.length, 1);
   } finally { await db.close(); }
 });

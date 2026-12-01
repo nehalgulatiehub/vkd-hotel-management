@@ -9,6 +9,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatDisplayDate } from "@/utils/dateFormat";
 import { paymentModeLabel } from "@/utils/paymentMode";
 import { isOwnHotelPayment, SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
+import { useAuthContext } from "@/contexts/AuthContext";
+import { UserViewPaymentDialog } from "@/components/booking/UserViewPaymentDialog";
 
 interface ServiceSummary {
   type: string;
@@ -34,9 +36,16 @@ interface AdminViewPaymentDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   bookingId: string | null;
+  onPaymentUpdated?: () => void;
 }
 
-export function AdminViewPaymentDialog({ open, onOpenChange, bookingId }: AdminViewPaymentDialogProps) {
+export function AdminViewPaymentDialog(props: AdminViewPaymentDialogProps) {
+  const { isAdmin, loading } = useAuthContext();
+  if (!loading && isAdmin()) return <UserViewPaymentDialog {...props} />;
+  return <ReadOnlyPaymentDetail {...props} />;
+}
+
+function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPaymentDialogProps) {
   const [loading, setLoading] = useState(false);
   const [booking, setBooking] = useState<any>(null);
   const [serviceSummaries, setServiceSummaries] = useState<ServiceSummary[]>([]);
