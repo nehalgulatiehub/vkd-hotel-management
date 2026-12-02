@@ -13,10 +13,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { Pencil, Trash2 } from "lucide-react";
 import { formatDisplayDate } from "@/utils/dateFormat";
-import { recalcAllModulesForBooking } from "@/utils/paymentSync";
 import { PaymentModeOptions } from "@/components/payment/PaymentModeOptions";
 import { paymentModeLabel } from "@/utils/paymentMode";
 import { isOwnHotelPayment, SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
+import { canManagePayment } from "@/utils/paymentPermissions";
 
 interface ServiceSummary {
   type: string;
@@ -36,7 +36,8 @@ interface PaymentRecord {
   paymentDetail: string;
   place: string;
   cityId: string | null;
-  status: string;
+  approval_status: string | null;
+  created_by: string | null;
   referenceNumber: string;
 }
 
@@ -51,8 +52,9 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
   const { user, isAdmin, loading: authLoading } = useAuthContext();
   const [loading, setLoading] = useState(false);
   const [booking, setBooking] = useState<any>(null);
-  const canManagePayments = !authLoading && !!user && !!bookingId && booking?.id === bookingId &&
-    isAdmin();
+  const canManage = (payment: PaymentRecord | null | undefined) =>
+    !authLoading && !!bookingId && booking?.id === bookingId && !!payment &&
+    canManagePayment(payment, user?.id, isAdmin());
   const [serviceSummaries, setServiceSummaries] = useState<ServiceSummary[]>([]);
   const [paymentsByType, setPaymentsByType] = useState<Record<string, PaymentRecord[]>>({});
   const [cities, setCities] = useState<any[]>([]);
@@ -70,6 +72,9 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
   const [deletingPaymentId, setDeletingPaymentId] = useState<string | null>(null);
 
   useEffect(() => {
+    setBooking(null);
+    setPaymentsByType({});
+    setServiceSummaries([]);
     setEditDialogOpen(false);
     setEditingPayment(null);
     setDeleteDialogOpen(false);
@@ -94,7 +99,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
       const { data: bookingData } = await supabase
         .from("bookings")
         .select(`
-          id, booking_number, customer_name, check_in_date, total_amount, paid_amount, due_amount, created_by,
+          id, booking_number, customer_name, check_in_date, total_amount, paid_amount, due_amount,
           agents(name)
         `)
         .eq("id", bookingId)
@@ -106,7 +111,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
       // Fetch all payments for this booking
       const { data: payments } = await supabase
         .from("payments")
-        .select("id, amount, payment_mode, payment_date, reference_number, notes, approval_status, payment_type, city_id, cities(name)")
+        .select("id, amount, payment_mode, payment_date, reference_number, notes, approval_status, created_by, payment_type, city_id, cities(name)")
         .eq("booking_id", bookingId)
         .order("payment_date", { ascending: false });
 
@@ -144,7 +149,8 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
         paymentDetail: p.notes || p.reference_number || "",
         place: p.cities?.name || "",
         cityId: p.city_id || null,
-        status: p.approval_status || "pending",
+        approval_status: p.approval_status,
+        created_by: p.created_by,
         referenceNumber: p.reference_number || ""
       }));
 
@@ -338,17 +344,8 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
     }
   };
 
-  const recalcBookingTotals = async () => {
-    if (!bookingId) return;
-    try {
-      await recalcAllModulesForBooking(bookingId);
-    } catch (error) {
-      console.error("Error recalculating booking totals:", error);
-    }
-  };
-
   const handleEditPayment = (payment: PaymentRecord) => {
-    if (!canManagePayments) return;
+    if (!canManage(payment)) return;
     setEditingPayment(payment);
     setEditPaymentAmount(String(payment.payment));
     setEditPaymentMode(payment.mode);
@@ -358,55 +355,66 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
   };
 
   const handleEditPaymentSave = async () => {
-    if (!canManagePayments || !editingPayment) return;
-    
+    if (!editingPayment || !canManage(editingPayment)) return;
+    const amount = Number(editPaymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || !editPaymentMode) {
+      toast.error("Enter a valid amount and payment mode");
+      return;
+    }
     try {
-      const { error } = await supabase
+      let query = supabase
         .from("payments")
         .update({
-          amount: parseFloat(editPaymentAmount),
+          amount,
           payment_mode: editPaymentMode,
           reference_number: editPaymentReference,
           city_id: editPaymentCityId || null,
         })
         .eq("id", editingPayment.id)
         .eq("booking_id", bookingId);
-
-      if (error) throw error;
+      if (!isAdmin()) query = query.eq("approval_status", "pending").eq("created_by", user.id);
+      const { data, error } = await query.select("id").maybeSingle();
+      if (error || !data) throw error ?? new Error("Payment is no longer editable");
 
       toast.success("Payment updated successfully");
       setEditDialogOpen(false);
       setEditingPayment(null);
-      await recalcBookingTotals();
+      // The payments trigger updates the booking and service balances in the same transaction.
       fetchPaymentData();
       onPaymentUpdated?.();
     } catch (error) {
       console.error("Error updating payment:", error);
-      toast.error("Failed to update payment");
+      toast.error("Couldn’t update this payment");
+      setEditDialogOpen(false);
+      void fetchPaymentData();
     }
   };
 
+  const deletingPayment = Object.values(paymentsByType).flat().find((payment) => payment.id === deletingPaymentId);
+
   const handleDeletePayment = async () => {
-    if (!canManagePayments || !deletingPaymentId) return;
+    if (!deletingPayment || !canManage(deletingPayment)) return;
     
     try {
-      const { error } = await supabase
+      let query = supabase
         .from("payments")
         .delete()
-        .eq("id", deletingPaymentId)
+        .eq("id", deletingPayment.id)
         .eq("booking_id", bookingId);
-
-      if (error) throw error;
+      if (!isAdmin()) query = query.eq("approval_status", "pending").eq("created_by", user.id);
+      const { data, error } = await query.select("id").maybeSingle();
+      if (error || !data) throw error ?? new Error("Payment is no longer deletable");
 
       toast.success("Payment deleted successfully");
       setDeleteDialogOpen(false);
       setDeletingPaymentId(null);
-      await recalcBookingTotals();
       fetchPaymentData();
       onPaymentUpdated?.();
     } catch (error) {
       console.error("Error deleting payment:", error);
-      toast.error("Failed to delete payment");
+      toast.error("Couldn’t delete this payment");
+      setDeletingPaymentId(null);
+      void fetchPaymentData();
     }
   };
 
@@ -488,6 +496,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
                   {/* Payment Details Tables */}
                   {serviceSummaries.map((summary) => {
                     const payments = paymentsByType[summary.type] || [];
+                    const showActions = payments.some(canManage);
                     
                     return (
                       <div key={summary.type} id={`section-${summary.type.replace(/\s+/g, '-')}`} className="border rounded-md overflow-hidden">
@@ -510,7 +519,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
                                 <TableHead className="font-semibold border-r text-center">Payment Detail</TableHead>
                                 <TableHead className="font-semibold border-r text-center">Place</TableHead>
                                 <TableHead className="font-semibold border-r text-center">Status</TableHead>
-                                {canManagePayments && <TableHead className="font-semibold text-center">Action</TableHead>}
+                                {showActions && <TableHead className="font-semibold text-center">Action</TableHead>}
                               </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -526,29 +535,31 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
                                   </TableCell>
                                   <TableCell className="border-r text-center">{payment.place || "-"}</TableCell>
                                   <TableCell className="border-r text-center">
-                                    <span className={payment.status === "approved" ? "text-green-600" : "text-orange-600"}>
-                                      {payment.status === "approved" ? "Approved" : "Pending"}
+                                    <span className={payment.approval_status === "approved" ? "text-green-600" : "text-orange-600"}>
+                                      {payment.approval_status === "approved" ? "Approved" : payment.approval_status === "rejected" ? "Rejected" : "Pending"}
                                     </span>
                                   </TableCell>
-                                  {canManagePayments && <TableCell className="text-center">
-                                    <div className="flex items-center justify-center gap-1">
-                                      <button
-                                        onClick={() => handleEditPayment(payment)}
-                                        className="text-[#dc2626] hover:text-[#dc2626]/80 underline text-xs"
-                                      >
-                                        Edit
-                                      </button>
-                                      <span className="text-gray-400">|</span>
-                                      <button
-                                        onClick={() => {
-                                          setDeletingPaymentId(payment.id);
-                                          setDeleteDialogOpen(true);
-                                        }}
-                                        className="text-[#dc2626] hover:text-[#dc2626]/80 underline text-xs"
-                                      >
-                                        Delete
-                                      </button>
-                                    </div>
+                                  {showActions && <TableCell className="text-center">
+                                    {canManage(payment) && (
+                                      <div className="flex items-center justify-center gap-1">
+                                        <button
+                                          onClick={() => handleEditPayment(payment)}
+                                          className="text-[#dc2626] hover:text-[#dc2626]/80 underline text-xs"
+                                        >
+                                          Edit
+                                        </button>
+                                        <span className="text-gray-400">|</span>
+                                        <button
+                                          onClick={() => {
+                                            setDeletingPaymentId(payment.id);
+                                            setDeleteDialogOpen(true);
+                                          }}
+                                          className="text-[#dc2626] hover:text-[#dc2626]/80 underline text-xs"
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
+                                    )}
                                   </TableCell>}
                                 </TableRow>
                               ))}
@@ -566,7 +577,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
       </Dialog>
 
       {/* Edit Payment Dialog */}
-      <Dialog open={editDialogOpen && canManagePayments} onOpenChange={setEditDialogOpen}>
+      <Dialog open={editDialogOpen && canManage(editingPayment)} onOpenChange={setEditDialogOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Edit Payment</DialogTitle>
@@ -626,7 +637,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
       </Dialog>
 
       {/* Delete Confirmation Dialog */}
-      <AlertDialog open={deleteDialogOpen && canManagePayments} onOpenChange={setDeleteDialogOpen}>
+      <AlertDialog open={deleteDialogOpen && canManage(deletingPayment)} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete Payment</AlertDialogTitle>

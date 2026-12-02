@@ -40,8 +40,8 @@ interface AdminViewPaymentDialogProps {
 }
 
 export function AdminViewPaymentDialog(props: AdminViewPaymentDialogProps) {
-  const { isAdmin, loading } = useAuthContext();
-  if (!loading && isAdmin()) return <UserViewPaymentDialog {...props} />;
+  const { user, loading } = useAuthContext();
+  if (!loading && user) return <UserViewPaymentDialog {...props} />;
   return <ReadOnlyPaymentDetail {...props} />;
 }
 

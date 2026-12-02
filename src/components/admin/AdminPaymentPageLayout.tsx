@@ -1,4 +1,4 @@
-import { useState, useEffect, ReactNode } from "react";
+import { useState, useEffect, useRef, ReactNode } from "react";
 import { AdminHeader } from "@/components/layout/AdminHeader";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +18,10 @@ import { ZoomableTable } from "@/components/ui/ZoomableTable";
 import { formatDisplayDate } from "@/utils/dateFormat";
 import { matchesPaymentDate, matchesPaymentReference, paymentSearchDate } from "@/utils/adminPaymentSearch";
 import { isCashPaymentMode, matchesPaymentMode, paymentModeLabel } from "@/utils/paymentMode";
+import { retryRead } from "@/integrations/supabase/retryRead";
+
+type PaymentSearch = { range: { from: string; to: string } | null; creator: string };
+const allPayments: PaymentSearch = { range: null, creator: "all" };
 
 export interface PaymentWithDetails {
   id: string;
@@ -62,6 +66,8 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
   const navigate = useNavigate();
   const [payments, setPayments] = useState<PaymentWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const paymentRequest = useRef(0);
 
   // Filter states
   const [searchWithDate, setSearchWithDate] = useState<"yes" | "no">("no");
@@ -93,7 +99,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [rejectingPaymentId, setRejectingPaymentId] = useState<string | null>(null);
   const [rejectLoading, setRejectLoading] = useState(false);
-  const [appliedDateRange, setAppliedDateRange] = useState<{ from: string; to: string } | null>(null);
+  const [appliedSearch, setAppliedSearch] = useState(allPayments);
   const [restrictedCityIds, setRestrictedCityIds] = useState<Set<string>>(new Set());
 
   // View Booking Details dialog state
@@ -105,6 +111,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
   const [fullDetailsData, setFullDetailsData] = useState<{ ownHotels: any[]; anotherHotels: any[]; safaris: any[]; vehicles: any[]; volvoDM: any[]; volvoMD: any[] }>({ ownHotels: [], anotherHotels: [], safaris: [], vehicles: [], volvoDM: [], volvoMD: [] });
 
   const canManage = isAdmin() || isAccount();
+  const canSelectPayments = approvalStatus === "pending" || isAdmin();
 
   const handleViewPayment = (bookingId: string) => {
     setSelectedBookingId(bookingId);
@@ -155,7 +162,6 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
     const matchesMode = filterPaymentMode === "all" || (filterPaymentMode === "cash"
       ? isCashPaymentMode(payment.payment_mode)
       : matchesPaymentMode(payment.payment_mode, filterPaymentMode));
-    const matchesUser = filterUser === "all" || payment.created_by_profile?.username === filterUser || payment.created_by_profile?.first_name === filterUser;
     const matchesAgent = filterAgent === "all" || payment.booking?.agent?.name === filterAgent;
     const matchesHotel = filterHotel === "all" || payment.hotel_info?.hotel_name === filterHotel;
     const matchesRoom = filterRoom === "all" || payment.hotel_info?.room_type === filterRoom;
@@ -165,9 +171,9 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
       (filterType === "agent" && payment.booking?.agent) ||
       (filterType === "direct" && !payment.booking?.agent);
 
-    const matchesDate = matchesPaymentDate(payment, approvalStatus, appliedDateRange);
+    const matchesDate = matchesPaymentDate(payment, approvalStatus, appliedSearch.range);
 
-    return matchesCustomer && matchesMode && matchesDate && matchesUser && matchesAgent && matchesHotel && matchesRoom && matchesPlace && matchesReference && matchesType;
+    return matchesCustomer && matchesMode && matchesDate && matchesAgent && matchesHotel && matchesRoom && matchesPlace && matchesReference && matchesType;
   });
 
   const { paginatedItems, currentPage, totalPages, goToPage, resetPage, totalItems, startIndex, endIndex } = usePagination(filteredPayments, { itemsPerPage: 15 });
@@ -205,36 +211,59 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
     if (roomsRes.data) setRooms(roomsRes.data.map(r => ({ id: r.id, name: r.room_type || r.room_number })));
   };
 
-  const fetchPayments = async () => {
+  const fetchPayments = async (search = appliedSearch) => {
+    const request = ++paymentRequest.current;
     setLoading(true);
+    setLoadFailed(false);
     try {
-      let query = supabase
-        .from("payments")
-        .select(`id, amount, payment_mode, payment_date, reference_number, approval_status, approved_at, created_at, created_by, city_id, hotel_id, direct_hotel:another_hotels!payments_hotel_id_fkey(name, city_id, cities(name)), booking:bookings(id, booking_number, reference, created_at, check_in_date, check_out_date, customer_name, contact_no, total_amount, adults, children, address, agent:agents(name, company_name))`);
-      
-      if (paymentType) {
-        query = Array.isArray(paymentType)
-          ? query.in("payment_type", paymentType)
-          : query.eq("payment_type", paymentType);
-      } else if (excludePaymentTypes && excludePaymentTypes.length > 0) {
-        query = query.or(`payment_type.is.null,payment_type.not.in.(${excludePaymentTypes.join(",")})`);
+      const pageSize = 200;
+      const fetchPage = (from: number) => retryRead(() => {
+        let query = supabase
+          .from("payments")
+          .select(`id, amount, payment_mode, payment_date, reference_number, approval_status, approved_at, created_at, created_by, city_id, hotel_id, direct_hotel:another_hotels!payments_hotel_id_fkey(name, city_id, cities(name)), booking:bookings(id, booking_number, reference, created_at, check_in_date, check_out_date, customer_name, contact_no, total_amount, adults, children, address, agent:agents(name, company_name))`)
+          .eq("approval_status", approvalStatus);
+        if (paymentType) {
+          query = Array.isArray(paymentType)
+            ? query.in("payment_type", paymentType)
+            : query.eq("payment_type", paymentType);
+        } else if (excludePaymentTypes?.length) {
+          query = query.or(`payment_type.is.null,payment_type.not.in.(${excludePaymentTypes.join(",")})`);
+        }
+        if (search.creator !== "all") query = query.eq("created_by", search.creator);
+        if (approvalStatus === "pending" && search.range) {
+          query = query.gte("payment_date", search.range.from).lte("payment_date", search.range.to);
+        }
+        return query
+          .order(approvalStatus === "approved" ? "approved_at" : "created_at", { ascending: false })
+          .order("id")
+          .range(from, from + pageSize - 1);
+      });
+
+      const data: NonNullable<Awaited<ReturnType<typeof fetchPage>>["data"]> = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const result = await fetchPage(offset);
+        if (request !== paymentRequest.current) return;
+        if (result.error) throw result.error;
+        const rows = result.data ?? [];
+        data.push(...rows);
+        if (rows.length < pageSize) break;
       }
-      
-      const { data, error } = await query
-        .eq("approval_status", approvalStatus)
-        .order(approvalStatus === "approved" ? "approved_at" : "created_at", { ascending: false });
 
-      if (error) throw error;
-
-      const bookingIds = (data || []).map((p: any) => p.booking?.id).filter(Boolean);
+      const bookingIds = [...new Set(data.flatMap(p => p.booking?.id ? [p.booking.id] : []))];
       let hotelBookingsMap: Record<string, any> = {};
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
       if (bookingIds.length > 0) {
-        const { data: hotelBookings } = await supabase
-          .from("hotel_bookings")
-          .select(`booking_id, room_type, number_of_rooms, hotel:another_hotels(name), own_hotel:own_hotels(name)`)
-          .in("booking_id", bookingIds);
+        const hotelPages = await Promise.all(
+          Array.from({ length: Math.ceil(bookingIds.length / pageSize) }, (_, page) =>
+            supabase.from("hotel_bookings")
+              .select("booking_id, room_type, number_of_rooms, hotel:another_hotels(name), own_hotel:own_hotels(name)")
+              .in("booking_id", bookingIds.slice(page * pageSize, (page + 1) * pageSize))
+          )
+        );
+        const hotelError = hotelPages.find(result => result.error)?.error;
+        if (hotelError) throw hotelError;
+        const hotelBookings = hotelPages.flatMap(result => result.data || []);
 
         const roomIds = [...new Set((hotelBookings || []).map((hb: any) => hb.room_type).filter((rt: any) => rt && uuidRegex.test(rt)))];
         let roomsMap: Record<string, string> = {};
@@ -274,15 +303,19 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
         city_info: p.city_id ? citiesMap[p.city_id] : (p.direct_hotel?.cities || null),
       }));
 
-      setPayments(paymentsWithDetails as PaymentWithDetails[]);
+      if (request === paymentRequest.current) setPayments(paymentsWithDetails as PaymentWithDetails[]);
     } catch (error) {
-      console.error("Error fetching payments:", error);
+      if (request === paymentRequest.current) {
+        console.error("Error fetching payments:", error);
+        setLoadFailed(true);
+      }
     } finally {
-      setLoading(false);
+      if (request === paymentRequest.current) setLoading(false);
     }
   };
 
   const handleSearch = () => {
+    let range: PaymentSearch["range"] = null;
     if (searchWithDate === "yes") {
       const from = paymentSearchDate(fromYear, fromMonth, fromDay);
       const to = paymentSearchDate(toYear, toMonth, toDay);
@@ -290,12 +323,13 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
         toast.error("Enter a valid date range, with From on or before To");
         return;
       }
-      setAppliedDateRange({ from, to });
-    } else {
-      setAppliedDateRange(null);
+      range = { from, to };
     }
+    const search = { range, creator: filterUser };
+    setAppliedSearch(search);
     resetPage();
     setSelectedPayments(new Set());
+    void fetchPayments(search);
   };
   const handleViewAll = () => {
     setSearchWithDate("no");
@@ -310,9 +344,10 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
     setFilterPaymentPlace("all");
     setFilterPaymentMode("all");
     setFilterNFTCode("");
-    setAppliedDateRange(null);
+    setAppliedSearch(allPayments);
     resetPage();
     setSelectedPayments(new Set());
+    void fetchPayments(allPayments);
   };
 
   const handleSelectPayment = (paymentId: string, checked: boolean) => {
@@ -323,13 +358,8 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
   const handleBulkApproval = async (status: "approved" | "rejected") => {
     if (selectedPayments.size === 0) { toast.error("Please select at least one payment"); return; }
     try {
-      const { data: paymentDetails } = await supabase
-        .from("payments")
-        .select("id, amount, booking_id, payment_type, payment_mode")
-        .in("id", Array.from(selectedPayments));
-
       // Account users: can approve all modes EXCEPT cash for restricted cities
-      if (status === "approved" && isAccount() && !isAdmin() && restrictedCityIds.size > 0 && paymentDetails) {
+      if (status === "approved" && isAccount() && !isAdmin() && restrictedCityIds.size > 0) {
         const { data: rawPayments } = await supabase.from("payments").select("id, city_id, payment_mode, booking_id").in("id", Array.from(selectedPayments));
         const cashPayments = (rawPayments || []).filter(p => isCashPaymentMode(p.payment_mode));
         
@@ -369,20 +399,24 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
         }
       }
 
-      const { error } = await supabase.from("payments").update({ approval_status: status, approved_by: user?.id, approved_at: new Date().toISOString() }).in("id", Array.from(selectedPayments));
+      const { data: updated, error } = await supabase.from("payments")
+        .update({ approval_status: status, approved_by: user?.id, approved_at: new Date().toISOString() })
+        .in("id", Array.from(selectedPayments))
+        .eq("approval_status", "pending")
+        .select("id, amount, booking_id, payment_type");
       if (error) throw error;
 
-      if (status === "approved" && paymentDetails) {
-        await syncServiceTableOnApproval(paymentDetails as any);
-      }
-
-      toast.success(`${selectedPayments.size} payment(s) ${status} successfully`);
+      if (status === "approved") await syncServiceTableOnApproval(updated || []);
+      const changed = updated?.length ?? 0;
+      if (changed > 0) toast.success(`${changed} payment(s) ${status} successfully`);
+      if (changed < selectedPayments.size) toast.error("Some selected payments were already changed. The list has been refreshed.");
       setSelectedPayments(new Set());
       fetchPayments();
     } catch (error) { toast.error("Failed to update payments"); }
   };
 
   const handleBulkReject = async () => {
+    if (!isAdmin()) return;
     if (selectedPayments.size === 0) { toast.error("Please select at least one payment"); return; }
     try {
       const { data: paymentDetails } = await supabase
@@ -404,7 +438,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
   };
 
   const handleRejectPayment = async () => {
-    if (!rejectingPaymentId) return;
+    if (!isAdmin() || !rejectingPaymentId) return;
     setRejectLoading(true);
     try {
       const { data: paymentData } = await supabase
@@ -510,9 +544,9 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
               </div>
               <div style={filterFieldStyle}>
                 <label style={{ fontSize: 11 }}>User :</label>
-                <select value={filterUser} onChange={e => setFilterUser(e.target.value)} style={{ ...sty, flex: 1 }}>
-                  <option value="all">--Select--</option>
-                  {users.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+                <select aria-label="User" value={filterUser} onChange={e => setFilterUser(e.target.value)} style={{ ...sty, flex: 1 }}>
+                  <option value="all">All users</option>
+                  {users.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
               </div>
             </div>
@@ -557,6 +591,8 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
         {/* Table Section */}
         {loading ? (
           <div style={{ textAlign: "center", padding: "20px 8px", color: "#999", fontSize: 11 }}>Loading...</div>
+        ) : loadFailed ? (
+          <div role="alert" className="py-5 text-center">Couldn’t load payments.{" "}<button type="button" className="underline" onClick={() => void fetchPayments()}>Try again</button></div>
         ) : paginatedItems.length === 0 ? (
           <div style={{ textAlign: "center", padding: "20px 8px", color: "#999", fontSize: 11 }}>No {statusLabel.toLowerCase()} payments found.</div>
         ) : (
@@ -568,9 +604,9 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
                   {["S.No.","Booking","Customer Name","Package","Payment","Payment Mode",dateColumnLabel,"User","Status"].map(h => (
                     <th key={h} style={{ border: "1px solid #a88", padding: "5px 8px", textAlign: "left", fontWeight: "bold", fontSize: 11, color: "#fff" }}>{h}</th>
                   ))}
-                  <th style={{ border: "1px solid #a88", padding: "5px 8px", textAlign: "center", fontWeight: "bold", fontSize: 11, color: "#fff" }}>
+                  {canSelectPayments && <th style={{ border: "1px solid #a88", padding: "5px 8px", textAlign: "center", fontWeight: "bold", fontSize: 11, color: "#fff" }}>
                     <input type="checkbox" checked={paginatedItems.length > 0 && selectedPayments.size === paginatedItems.length} onChange={e => handleSelectAll(e.target.checked)} />
-                  </th>
+                  </th>}
                   <th style={{ border: "1px solid #a88", padding: "5px 8px", textAlign: "left", fontWeight: "bold", fontSize: 11, color: "#fff" }}>Action</th>
                 </tr>
               </thead>
@@ -609,9 +645,9 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
                     </td>
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, color: "#606060", verticalAlign: "top" }}>{payment.created_by_profile?.username || payment.created_by_profile?.first_name || "N/A"}</td>
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, color: "#606060", verticalAlign: "top" }}>{statusLabel}</td>
-                    <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, verticalAlign: "top", textAlign: "center" }}>
+                    {canSelectPayments && <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, verticalAlign: "top", textAlign: "center" }}>
                       <input type="checkbox" checked={selectedPayments.has(payment.id)} onChange={e => handleSelectPayment(payment.id, e.target.checked)} />
-                    </td>
+                    </td>}
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, verticalAlign: "top" }}>
                       {[
                         { label: "View Booking", fn: () => payment.booking?.id && handleViewBooking(payment.booking.id) },
@@ -638,11 +674,17 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
               }
             }
             try {
-              const { data: paymentDetails } = await supabase.from("payments").select("id, amount, booking_id, payment_type").eq("id", payment.id);
-              const { error } = await supabase.from("payments").update({ approval_status: "approved", approved_by: user?.id, approved_at: new Date().toISOString() }).eq("id", payment.id);
+              const { data: updated, error } = await supabase.from("payments")
+                .update({ approval_status: "approved", approved_by: user?.id, approved_at: new Date().toISOString() })
+                .eq("id", payment.id).eq("approval_status", "pending")
+                .select("id, amount, booking_id, payment_type").maybeSingle();
               if (error) throw error;
-              if (paymentDetails) await syncServiceTableOnApproval(paymentDetails as any);
-              toast.success("Payment approved successfully");
+              if (updated) {
+                await syncServiceTableOnApproval([updated]);
+                toast.success("Payment approved successfully");
+              } else {
+                toast.error("This payment was already changed. The list has been refreshed.");
+              }
               fetchPayments();
             } catch { toast.error("Failed to approve payment"); }
           }
@@ -669,7 +711,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
                     <button onClick={() => handleBulkApproval("rejected")} disabled={selectedPayments.size === 0} style={{ border: "1px solid #888", padding: "2px 12px", fontSize: 11, backgroundColor: "#c00", color: "#fff", cursor: selectedPayments.size === 0 ? "not-allowed" : "pointer", opacity: selectedPayments.size === 0 ? 0.5 : 1 }}>Reject ({selectedPayments.size})</button>
                   </div>
                 )}
-                {approvalStatus === "approved" && (
+                {approvalStatus === "approved" && isAdmin() && (
                   <div style={{ display: "flex", gap: 6 }}>
                     <button onClick={handleBulkReject} disabled={selectedPayments.size === 0} style={{ border: "1px solid #888", padding: "2px 12px", fontSize: 11, backgroundColor: "#c00", color: "#fff", cursor: selectedPayments.size === 0 ? "not-allowed" : "pointer", opacity: selectedPayments.size === 0 ? 0.5 : 1 }}>Reject ({selectedPayments.size})</button>
                   </div>
@@ -683,7 +725,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
         open={showPaymentDialog}
         onOpenChange={setShowPaymentDialog}
         bookingId={selectedBookingId}
-        onPaymentUpdated={fetchPayments}
+        onPaymentUpdated={() => void fetchPayments()}
       />
 
       {/* Full Booking Details Dialog */}

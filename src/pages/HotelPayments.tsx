@@ -9,6 +9,7 @@ import { TablePagination } from "@/components/ui/TablePagination";
 import { SERVICE_PAYMENT_TYPES, isAnotherHotelPayout } from "@/utils/paymentCategories";
 import { matchesPaymentMode, paymentModeLabel } from "@/utils/paymentMode";
 import { useAuthContext } from "@/contexts/AuthContext";
+import { canManagePayment } from "@/utils/paymentPermissions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import type { Database } from "@/integrations/supabase/types";
@@ -21,8 +22,8 @@ const days = Array.from({ length: 31 }, (_, i) => i + 1);
 const years = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - 5 + i);
 
 export default function HotelPayments() {
-  const { isAdmin, loading: authLoading } = useAuthContext();
-  const canManage = !authLoading && isAdmin();
+  const { user, isAdmin, loading: authLoading } = useAuthContext();
+  const canManage = (payment: HotelPayment) => !authLoading && canManagePayment(payment, user?.id, isAdmin());
   const [payments, setPayments] = useState<HotelPayment[]>([]);
   const [hotels, setHotels] = useState<Array<{ id: string; name: string }>>([]);
   const [fromMonth, setFromMonth] = useState(months[new Date().getMonth()]);
@@ -81,9 +82,10 @@ export default function HotelPayments() {
 
   const totalPayments = filteredPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
   const { paginatedItems, currentPage, totalPages, goToPage, totalItems, startIndex, endIndex } = usePagination(filteredPayments);
-  const visibleIds = paginatedItems.map(payment => payment.id as string);
+  const showActions = paginatedItems.some(canManage);
+  const visibleIds = paginatedItems.filter(canManage).map(payment => payment.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id));
-  const selectedPayments = payments.filter(payment => selectedIds.has(payment.id));
+  const selectedPayments = payments.filter(payment => selectedIds.has(payment.id) && canManage(payment));
   const selectedApprovedCount = selectedPayments.filter(payment => payment.approval_status?.toLowerCase() === "approved").length;
   const selectedAmount = selectedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
   const sty = filterSelectStyle;
@@ -101,7 +103,7 @@ export default function HotelPayments() {
   });
 
   const openEdit = (payment: HotelPayment) => {
-    if (!canManage) return;
+    if (!canManage(payment)) return;
     setEditingPayment(payment);
     setEditAmount(String(payment.amount));
     setEditDate(payment.payment_date || "");
@@ -112,24 +114,28 @@ export default function HotelPayments() {
 
   const saveEdit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canManage || !editingPayment || !isAnotherHotelPayout(editingPayment)) return;
+    if (!editingPayment || !canManage(editingPayment) || !isAnotherHotelPayout(editingPayment)) return;
     const amount = Number(editAmount);
     if (!Number.isFinite(amount) || amount <= 0 || !editDate || !editMode.trim()) {
       toast.error("Enter a valid amount, date, and payment mode");
       return;
     }
     setSaving(true);
-    const { data, error } = await supabase.from("payments").update({
+    let query = supabase.from("payments").update({
       amount,
       payment_date: editDate,
       payment_mode: editMode,
       reference_number: editReference.trim() || null,
       notes: editNotes.trim() || null,
     }).eq("id", editingPayment.id).in("payment_type", [...SERVICE_PAYMENT_TYPES.anotherHotel])
-      .is("booking_id", null).not("hotel_id", "is", null).select("id");
+      .is("booking_id", null).not("hotel_id", "is", null);
+    if (!isAdmin()) query = query.eq("approval_status", "pending").eq("created_by", user.id);
+    const { data, error } = await query.select("id");
     setSaving(false);
     if (error || !data?.length) {
       toast.error("Could not update this payment");
+      setEditingPayment(null);
+      await fetchPayments();
       return;
     }
     setEditingPayment(null);
@@ -138,14 +144,15 @@ export default function HotelPayments() {
   };
 
   const deleteSelected = async () => {
-    if (!canManage || selectedPayments.length === 0) return;
+    if (selectedPayments.length === 0) return;
     setDeleting(true);
-    const { data, error } = await supabase.from("payments").delete()
+    let query = supabase.from("payments").delete()
       .in("id", selectedPayments.map(payment => payment.id))
       .in("payment_type", [...SERVICE_PAYMENT_TYPES.anotherHotel])
       .is("booking_id", null)
-      .not("hotel_id", "is", null)
-      .select("id");
+      .not("hotel_id", "is", null);
+    if (!isAdmin()) query = query.eq("approval_status", "pending").eq("created_by", user.id);
+    const { data, error } = await query.select("id");
     setDeleting(false);
     setDeleteOpen(false);
     if (error || data?.length !== selectedPayments.length) {
@@ -182,10 +189,10 @@ export default function HotelPayments() {
       </section>
       <div className="hotel-payments-table-wrap">
         <table className="hotel-payments-table">
-          <colgroup><col className="hotel-payments-col-number" /><col className="hotel-payments-col-date" /><col className="hotel-payments-col-hotel" /><col className="hotel-payments-col-payment" /><col className="hotel-payments-col-mode" /><col className="hotel-payments-col-cheque" /><col className="hotel-payments-col-detail" />{canManage && <><col className="hotel-payments-col-action" /><col className="hotel-payments-col-select" /></>}</colgroup>
-          <thead><tr><th>S.No.</th><th>Date</th><th>Hotel</th><th>Payment</th><th>Payment Mode</th><th>Cheque No</th><th>Payment detail</th>{canManage && <><th>Action</th><th><input type="checkbox" aria-label="Select all visible payments" checked={allVisibleSelected} onChange={toggleVisible} /></th></>}</tr></thead>
+          <colgroup><col className="hotel-payments-col-number" /><col className="hotel-payments-col-date" /><col className="hotel-payments-col-hotel" /><col className="hotel-payments-col-payment" /><col className="hotel-payments-col-mode" /><col className="hotel-payments-col-cheque" /><col className="hotel-payments-col-detail" />{showActions && <><col className="hotel-payments-col-action" /><col className="hotel-payments-col-select" /></>}</colgroup>
+          <thead><tr><th>S.No.</th><th>Date</th><th>Hotel</th><th>Payment</th><th>Payment Mode</th><th>Cheque No</th><th>Payment detail</th>{showActions && <><th>Action</th><th><input type="checkbox" aria-label="Select all editable payments on this page" checked={allVisibleSelected} onChange={toggleVisible} /></th></>}</tr></thead>
           <tbody>
-            {paginatedItems.length === 0 ? <tr><td colSpan={canManage ? 9 : 7} className="hotel-payments-empty">No hotel payments found</td></tr> : paginatedItems.map((payment, index) => (
+            {paginatedItems.length === 0 ? <tr><td colSpan={7} className="hotel-payments-empty">No hotel payments found</td></tr> : paginatedItems.map((payment, index) => (
               <tr key={payment.id}>
                 <td>{startIndex + index}</td>
                 <td>{payment.payment_date ? format(new Date(payment.payment_date), "dd/MM/yyyy") : "-"}</td>
@@ -194,15 +201,18 @@ export default function HotelPayments() {
                 <td>{paymentModeLabel(payment.payment_mode)}</td>
                 <td>{payment.reference_number || ""}</td>
                 <td>{payment.notes || `Rs ${payment.amount?.toLocaleString("en-IN")} paid`}</td>
-                {canManage && <><td><button type="button" className="hotel-payments-edit" onClick={() => openEdit(payment)}>Edit</button></td><td><input type="checkbox" aria-label={`Select payment from ${payment.hotel_name || "another hotel"} dated ${payment.payment_date || "unknown"}`} checked={selectedIds.has(payment.id)} onChange={() => togglePayment(payment.id)} /></td></>}
+                {showActions && <>
+                  <td>{canManage(payment) && <button type="button" className="hotel-payments-edit" onClick={() => openEdit(payment)}>Edit</button>}</td>
+                  <td>{canManage(payment) && <input type="checkbox" aria-label={`Select payment from ${payment.hotel_name || "another hotel"} dated ${payment.payment_date || "unknown"}`} checked={selectedIds.has(payment.id)} onChange={() => togglePayment(payment.id)} />}</td>
+                </>}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <div className="hotel-payments-footer"><span>Total: Rs. {totalPayments.toLocaleString("en-IN")}/-</span>{canManage && <><span>{selectedPayments.length} selected</span><button type="button" disabled={selectedPayments.length === 0} onClick={() => setDeleteOpen(true)}>Delete selected</button></>}</div>
+      <div className="hotel-payments-footer"><span>Total: Rs. {totalPayments.toLocaleString("en-IN")}/-</span>{showActions && <><span>{selectedPayments.length} selected</span><button type="button" disabled={selectedPayments.length === 0} onClick={() => setDeleteOpen(true)}>Delete selected</button></>}</div>
       {totalPages > 1 && <TablePagination currentPage={currentPage} totalPages={totalPages} onPageChange={page => { clearSelection(); goToPage(page); }} totalItems={totalItems} startIndex={startIndex} endIndex={endIndex} />}
-      <Dialog open={canManage && !!editingPayment} onOpenChange={open => { if (!open && !saving) setEditingPayment(null); }}>
+      <Dialog open={!!editingPayment && canManage(editingPayment)} onOpenChange={open => { if (!open && !saving) setEditingPayment(null); }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Edit Another Hotel Payment</DialogTitle></DialogHeader>
           <form onSubmit={saveEdit} style={{ display: "grid", gap: 10, fontSize: 13 }}>
@@ -220,7 +230,7 @@ export default function HotelPayments() {
           </form>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <AlertDialog open={deleteOpen && selectedPayments.length > 0} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>Delete selected payments?</AlertDialogTitle><AlertDialogDescription>
             This will permanently delete {selectedPayments.length} Another Hotel payment{selectedPayments.length === 1 ? "" : "s"} totaling Rs. {selectedAmount.toLocaleString("en-IN")}/-.
