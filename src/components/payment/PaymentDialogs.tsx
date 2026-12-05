@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { UserViewPaymentDialog } from "@/components/booking/UserViewPaymentDialog";
+import type { PaymentTypeOption } from "@/hooks/usePaymentDialog";
 
 interface PaymentDialogsProps {
   showViewPaymentDialog: boolean;
@@ -27,8 +28,8 @@ interface PaymentDialogsProps {
   setPaymentCityId?: (id: string) => void;
   cities?: { id: string; name: string }[];
   isSubmittingPayment: boolean;
-  onSubmitPayment: () => Promise<string | null>;
-  serviceTotals?: { label: string; total: number; paid: number; due: number } | null;
+  onSubmitPayment: (paymentType: string, otherNote: string) => Promise<string | null>;
+  paymentTypeOptions: PaymentTypeOption[];
   onEditPayment?: (payment: any) => void;
   onDeletePayment?: (paymentId: string) => void;
 }
@@ -51,7 +52,7 @@ export function PaymentDialogs({
   cities = [],
   isSubmittingPayment,
   onSubmitPayment,
-  serviceTotals,
+  paymentTypeOptions,
   onEditPayment,
   onDeletePayment,
 }: PaymentDialogsProps) {
@@ -63,17 +64,26 @@ export function PaymentDialogs({
   const [editReference, setEditReference] = useState("");
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentType, setPaymentType] = useState("");
+  const [otherNote, setOtherNote] = useState("");
   const formId = useId();
+  const paymentOption = paymentTypeOptions.find(option => option.value === paymentType) ?? paymentTypeOptions[0];
+  const serviceTotals = paymentOption?.totals;
+  const totalsLabel = paymentOption?.value === "final" || paymentOption?.value === "other" || paymentOption?.value === "booking"
+    ? "Booking"
+    : paymentOption?.label.replace(/ Payment$/, "");
 
   useEffect(() => {
     setPaymentError(null);
+    setPaymentType("");
+    setOtherNote("");
   }, [showPaymentDialog]);
 
   const handleAddSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSubmittingPayment) return;
     setPaymentError(null);
-    setPaymentError(await onSubmitPayment());
+    setPaymentError(await onSubmitPayment(paymentOption?.value ?? "", otherNote));
   };
 
   const handleEditClick = (payment: any) => {
@@ -167,15 +177,15 @@ export function PaymentDialogs({
               {serviceTotals && (
                 <div className="space-y-2">
                   <div>
-                    <Label>{serviceTotals.label} Total Amount</Label>
+                    <Label>{totalsLabel} Total Amount</Label>
                     <Input value={`Rs. ${serviceTotals.total.toLocaleString("en-IN")}/-`} disabled />
                   </div>
                   <div>
-                    <Label>{serviceTotals.label} Received Amount</Label>
+                    <Label>{totalsLabel} Received Amount</Label>
                     <Input value={`Rs. ${serviceTotals.paid.toLocaleString("en-IN")}/-`} disabled />
                   </div>
                   <div>
-                    <Label>{serviceTotals.label} Due Amount</Label>
+                    <Label>{totalsLabel} Due Amount</Label>
                     <Input value={`Rs. ${serviceTotals.due.toLocaleString("en-IN")}/-`} disabled className="text-destructive font-semibold" />
                   </div>
                 </div>
@@ -208,9 +218,23 @@ export function PaymentDialogs({
                   </SelectContent>
                 </Select>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {serviceTotals ? `${serviceTotals.label} Payment is selected automatically.` : "The payment type is set automatically for this booking."}
-              </p>
+              <div>
+                <Label htmlFor={`${formId}-type`}>Payment Type</Label>
+                <Select value={paymentOption?.value ?? ""} onValueChange={setPaymentType} disabled={isSubmittingPayment}>
+                  <SelectTrigger id={`${formId}-type`}><SelectValue placeholder="Select payment type" /></SelectTrigger>
+                  <SelectContent>
+                    {paymentTypeOptions.map(option => (
+                      <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {paymentOption?.value === "other" && (
+                <div>
+                  <Label htmlFor={`${formId}-other`}>Payment description *</Label>
+                  <Input id={`${formId}-other`} value={otherNote} onChange={event => setOtherNote(event.target.value)} maxLength={200} required disabled={isSubmittingPayment} />
+                </div>
+              )}
             </div>
             <div className="shrink-0 space-y-2 border-t pt-3">
               {paymentError && <p role="alert" className="text-xs text-destructive">{paymentError}</p>}

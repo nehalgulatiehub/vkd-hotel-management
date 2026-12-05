@@ -403,7 +403,7 @@ export default function ViewDueAmount() {
         setShowPaymentDialog={paymentDialog.setShowPaymentDialog}
         showViewPaymentDialog={paymentDialog.showViewPaymentDialog}
         setShowViewPaymentDialog={paymentDialog.setShowViewPaymentDialog}
-        selectedBooking={paymentDialog.selectedBooking} serviceTotals={paymentDialog.serviceTotals}
+        selectedBooking={paymentDialog.selectedBooking} paymentTypeOptions={paymentDialog.paymentTypeOptions}
         bookingPayments={paymentDialog.bookingPayments}
         paymentAmount={paymentDialog.paymentAmount}
         setPaymentAmount={paymentDialog.setPaymentAmount}

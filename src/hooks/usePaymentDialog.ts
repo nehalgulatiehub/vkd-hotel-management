@@ -2,38 +2,49 @@ import { paymentBalance } from "@/utils/paymentBalance";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { isOwnHotelPayment, SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
 
 interface ServiceInfo {
   type: 'safari' | 'hotel' | 'vehicle' | 'volvo_dm' | 'volvo_md' | 'visa' | 'cruise';
   id: string;
 }
 
-const SERVICE_TABLES: Record<string, string> = {
-  safari: "safari_bookings",
-  hotel: "hotel_bookings",
-  vehicle: "vehicle_bookings",
-  volvo_dm: "volvo_bookings",
-  volvo_md: "volvo_bookings",
-  visa: "visa_bookings",
-  cruise: "cruise_bookings",
+const PAYMENT_LABELS = {
+  booking: "Booking Advance Payment",
+  safari: "Safari Payment",
+  delhi_manali: "D-M Volvo Payment",
+  manali_delhi: "M-D Volvo Payment",
+  another_hotel: "Another Hotel Payment",
+  vehicle: "Vehicle Payment",
+  visa: "Visa Payment",
+  cruise: "Cruise Payment",
+  final: "Final Payment",
+  other: "Other",
+} as const;
+
+type PaymentType = keyof typeof PAYMENT_LABELS;
+type PaymentTotals = { total: number; paid: number; due: number };
+export type PaymentTypeOption = { value: PaymentType; label: string; totals?: PaymentTotals };
+
+const SERVICE_TYPES: Record<ServiceInfo["type"], PaymentType> = {
+  hotel: "another_hotel",
+  safari: "safari",
+  vehicle: "vehicle",
+  volvo_dm: "delhi_manali",
+  volvo_md: "manali_delhi",
+  visa: "visa",
+  cruise: "cruise",
 };
 
-const SERVICE_LABELS: Record<string, string> = {
-  safari: "Safari",
-  hotel: "Hotel",
-  vehicle: "Vehicle",
-  volvo_dm: "D-M Volvo",
-  volvo_md: "M-D Volvo",
-  visa: "Visa",
-  cruise: "Cruise",
-};
+const paymentOption = (value: PaymentType, totals?: PaymentTotals): PaymentTypeOption =>
+  ({ value, label: PAYMENT_LABELS[value], totals });
 
 export function usePaymentDialog(onPaymentSuccess?: () => void | Promise<void>) {
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
   const [showViewPaymentDialog, setShowViewPaymentDialog] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<any>(null);
-  const [selectedService, setSelectedService] = useState<ServiceInfo | null>(null);
-  const [serviceTotals, setServiceTotals] = useState<{ label: string; total: number; paid: number; due: number } | null>(null);
+  const [paymentTypeOptions, setPaymentTypeOptions] = useState<PaymentTypeOption[]>([]);
+  const paymentOptionsRequest = useRef(0);
   const [bookingPayments, setBookingPayments] = useState<any[]>([]);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("");
@@ -59,73 +70,92 @@ export function usePaymentDialog(onPaymentSuccess?: () => void | Promise<void>) 
     setBookingPayments(data || []);
   };
 
-  // Loads the respective service module's own amount / received / due
-  const fetchServiceTotals = async (serviceInfo?: ServiceInfo) => {
-    if (!serviceInfo) { setServiceTotals(null); return; }
-    const table = SERVICE_TABLES[serviceInfo.type];
-    if (!table) { setServiceTotals(null); return; }
-    const { data } = await (supabase as any)
-      .from(table)
-      .select("total_amount, paid_amount, due_amount")
-      .eq("id", serviceInfo.id)
+  const fetchPaymentTypeOptions = async (bookingId: string, defaultType: PaymentType) => {
+    const request = ++paymentOptionsRequest.current;
+    const { data, error } = await supabase
+      .from("bookings")
+      .select(`
+        include_booking, total_amount,
+        hotel_bookings(own_hotel_id, hotel_id, total_amount),
+        safari_bookings(total_amount), vehicle_bookings(total_amount),
+        volvo_bookings(route, total_amount), visa_bookings(total_amount), cruise_bookings(total_amount),
+        payments(amount, payment_type)
+      `)
+      .eq("id", bookingId)
       .maybeSingle();
-    if (!data) { setServiceTotals(null); return; }
-    setServiceTotals({
-      label: SERVICE_LABELS[serviceInfo.type] || "",
-      total: Number(data.total_amount) || 0,
-      paid: Number(data.paid_amount) || 0,
-      due: paymentBalance(data.total_amount, data.paid_amount),
-    });
+    if (request !== paymentOptionsRequest.current) return;
+    if (error || !data) {
+      if (error) console.error("Could not load booking payment types:", error);
+      return;
+    }
+
+    const ownHotels = data.hotel_bookings.filter(row => row.own_hotel_id);
+    const routes = data.volvo_bookings;
+    const routeKey = (route: string | null) => (route || "").toLowerCase().replace(/[^a-z]/g, "");
+    const services = [
+      { type: "safari", rows: data.safari_bookings, aliases: SERVICE_PAYMENT_TYPES.safari },
+      { type: "delhi_manali", rows: routes.filter(row => routeKey(row.route) === "delhimanali"), aliases: SERVICE_PAYMENT_TYPES.delhiManali },
+      { type: "manali_delhi", rows: routes.filter(row => routeKey(row.route) === "manalidelhi"), aliases: SERVICE_PAYMENT_TYPES.manaliDelhi },
+      { type: "another_hotel", rows: data.hotel_bookings.filter(row => row.hotel_id && !row.own_hotel_id), aliases: SERVICE_PAYMENT_TYPES.anotherHotel },
+      { type: "vehicle", rows: data.vehicle_bookings, aliases: SERVICE_PAYMENT_TYPES.vehicle },
+      { type: "visa", rows: data.visa_bookings, aliases: SERVICE_PAYMENT_TYPES.visa },
+      { type: "cruise", rows: data.cruise_bookings, aliases: SERVICE_PAYMENT_TYPES.cruise },
+    ] as const;
+    const options: PaymentTypeOption[] = [];
+    const totalFor = (rows: { total_amount: number | null }[]) =>
+      rows.reduce((total, row) => total + Number(row.total_amount || 0), 0);
+    const totalsFor = (total: number, matches: (type: string | null) => boolean): PaymentTotals => {
+      const paid = data.payments.reduce((sum, row) => matches(row.payment_type) ? sum + Number(row.amount || 0) : sum, 0);
+      return { total, paid, due: paymentBalance(total, paid) };
+    };
+    const bookingTotals = ownHotels.length || data.include_booking || defaultType === "booking"
+      ? totalsFor(ownHotels.length ? totalFor(ownHotels) : Number(data.total_amount || 0) - services.reduce((sum, service) => sum + totalFor(service.rows), 0), isOwnHotelPayment)
+      : null;
+    if (bookingTotals) options.push(paymentOption("booking", bookingTotals));
+    for (const service of services) {
+      if (!service.rows.length) continue;
+      const aliases: readonly string[] = service.aliases;
+      options.push(paymentOption(service.type, totalsFor(totalFor(service.rows), type => aliases.includes(type?.toLowerCase() || ""))));
+    }
+    if (bookingTotals) options.push(paymentOption("final", bookingTotals), paymentOption("other", bookingTotals));
+
+    const defaultOption = options.find(option => option.value === defaultType) ?? paymentOption(defaultType);
+    setPaymentTypeOptions([defaultOption, ...options.filter(option => option.value !== defaultType)]);
   };
 
-  const handleViewPayment = async (booking: any, serviceInfo?: ServiceInfo) => {
+  const handleViewPayment = async (booking: any, _serviceInfo?: ServiceInfo) => {
     setSelectedBooking(booking);
-    setSelectedService(serviceInfo || null);
     setBookingPayments([]);
     setShowViewPaymentDialog(true);
     await fetchBookingPayments(booking.id);
-    fetchServiceTotals(serviceInfo);
   };
 
   const handleAddPayment = (booking: any, serviceInfo?: ServiceInfo) => {
+    const defaultType = serviceInfo ? SERVICE_TYPES[serviceInfo.type] : "booking";
     setSelectedBooking(booking);
-    setSelectedService(serviceInfo || null);
-    setServiceTotals(null);
+    setPaymentTypeOptions([paymentOption(defaultType)]);
     setPaymentAmount("");
     setPaymentMode("");
     setPaymentReference("");
     setPaymentCityId("");
     setShowPaymentDialog(true);
-    fetchServiceTotals(serviceInfo);
+    void fetchPaymentTypeOptions(booking.id, defaultType);
   };
 
 
-  const submitPayment = async (): Promise<string | null> => {
+  const submitPayment = async (paymentType: string, otherNote: string): Promise<string | null> => {
     if (submittingPayment.current) return null;
     const amount = Number(paymentAmount);
     if (!Number.isFinite(amount) || amount <= 0) return "Enter a payment amount greater than zero.";
     if (!paymentMode) return "Select a payment mode.";
     if (!selectedBooking?.id) return "Reopen Add Payment from the booking and try again.";
+    if (!paymentTypeOptions.some(option => option.value === paymentType)) return "Select a payment type for this booking.";
+    if (paymentType === "other" && !otherNote.trim()) return "Enter the other payment description.";
 
     submittingPayment.current = true;
     setIsSubmittingPayment(true);
 
     try {
-      // Determine payment_type based on selectedService
-      let paymentType = "booking";
-      if (selectedService) {
-        const typeMap: Record<string, string> = {
-          'safari': 'safari',
-          'hotel': 'another_hotel',
-          'vehicle': 'vehicle',
-          'volvo_dm': 'delhi_manali',
-          'volvo_md': 'manali_delhi',
-          'visa': 'visa',
-          'cruise': 'cruise'
-        };
-        paymentType = typeMap[selectedService.type] || "booking";
-      }
-      
       const { error: paymentError } = await supabase
         .from("payments")
         .insert({
@@ -136,6 +166,7 @@ export function usePaymentDialog(onPaymentSuccess?: () => void | Promise<void>) 
           city_id: paymentCityId || null,
           payment_date: new Date().toISOString().split('T')[0],
           payment_type: paymentType,
+          ...(paymentType === "other" ? { notes: otherNote.trim() } : {}),
           approval_status: "pending"
         });
 
@@ -169,8 +200,7 @@ export function usePaymentDialog(onPaymentSuccess?: () => void | Promise<void>) 
     showViewPaymentDialog,
     setShowViewPaymentDialog,
     selectedBooking,
-    selectedService,
-    serviceTotals,
+    paymentTypeOptions,
     bookingPayments,
     paymentAmount,
     setPaymentAmount,

@@ -275,7 +275,7 @@ export function ServiceDuePage({ config }: { config: ServiceDuePageConfig }) {
           showPaymentDialog={paymentDialog.showPaymentDialog}
           setShowPaymentDialog={paymentDialog.setShowPaymentDialog}
           selectedBooking={paymentDialog.selectedBooking}
-          serviceTotals={paymentDialog.serviceTotals}
+          paymentTypeOptions={paymentDialog.paymentTypeOptions}
           bookingPayments={paymentDialog.bookingPayments}
           paymentAmount={paymentDialog.paymentAmount}
           setPaymentAmount={paymentDialog.setPaymentAmount}
