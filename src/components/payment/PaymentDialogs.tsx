@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { UserViewPaymentDialog } from "@/components/booking/UserViewPaymentDialog";
-import type { PaymentTypeOption } from "@/hooks/usePaymentDialog";
+import { PAYMENT_LABELS, type PaymentTypeOption } from "@/hooks/usePaymentDialog";
 
 interface PaymentDialogsProps {
   showViewPaymentDialog: boolean;
@@ -68,6 +68,7 @@ export function PaymentDialogs({
   const [otherNote, setOtherNote] = useState("");
   const formId = useId();
   const paymentOption = paymentTypeOptions.find(option => option.value === paymentType) ?? paymentTypeOptions[0];
+  const availablePaymentTypes = new Set<string>(paymentTypeOptions.map(option => option.value));
   const serviceTotals = paymentOption?.totals;
   const totalsLabel = paymentOption?.value === "final" || paymentOption?.value === "other" || paymentOption?.value === "booking"
     ? "Booking"
@@ -221,13 +222,18 @@ export function PaymentDialogs({
               <div>
                 <Label htmlFor={`${formId}-type`}>Payment Type</Label>
                 <Select value={paymentOption?.value ?? ""} onValueChange={setPaymentType} disabled={isSubmittingPayment}>
-                  <SelectTrigger id={`${formId}-type`}><SelectValue placeholder="Select payment type" /></SelectTrigger>
+                  <SelectTrigger id={`${formId}-type`} aria-describedby={`${formId}-type-help`}>
+                    <SelectValue placeholder="Select payment type" />
+                  </SelectTrigger>
                   <SelectContent>
-                    {paymentTypeOptions.map(option => (
-                      <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                    {Object.entries(PAYMENT_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value} disabled={!availablePaymentTypes.has(value)}>{label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                <p id={`${formId}-type-help`} className="mt-1 text-xs text-muted-foreground">
+                  Available choices depend on the services on this booking.
+                </p>
               </div>
               {paymentOption?.value === "other" && (
                 <div>

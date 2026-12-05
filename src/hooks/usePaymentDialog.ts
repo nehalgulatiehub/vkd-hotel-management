@@ -9,7 +9,7 @@ interface ServiceInfo {
   id: string;
 }
 
-const PAYMENT_LABELS = {
+export const PAYMENT_LABELS = {
   booking: "Booking Advance Payment",
   safari: "Safari Payment",
   delhi_manali: "D-M Volvo Payment",
