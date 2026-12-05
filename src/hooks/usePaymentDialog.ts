@@ -1,8 +1,7 @@
 import { paymentBalance } from "@/utils/paymentBalance";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { recalcAllModulesForBooking } from "@/utils/paymentSync";
 
 interface ServiceInfo {
   type: 'safari' | 'hotel' | 'vehicle' | 'volvo_dm' | 'volvo_md' | 'visa' | 'cruise';
@@ -29,7 +28,7 @@ const SERVICE_LABELS: Record<string, string> = {
   cruise: "Cruise",
 };
 
-export function usePaymentDialog(onPaymentSuccess?: () => void) {
+export function usePaymentDialog(onPaymentSuccess?: () => void | Promise<void>) {
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
   const [showViewPaymentDialog, setShowViewPaymentDialog] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<any>(null);
@@ -42,6 +41,7 @@ export function usePaymentDialog(onPaymentSuccess?: () => void) {
   const [paymentCityId, setPaymentCityId] = useState("");
   const [cities, setCities] = useState<{ id: string; name: string }[]>([]);
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
+  const submittingPayment = useRef(false);
 
   useEffect(() => {
     (async () => {
@@ -100,18 +100,17 @@ export function usePaymentDialog(onPaymentSuccess?: () => void) {
   };
 
 
-  const submitPayment = async () => {
-    if (!paymentAmount || !paymentMode) {
-      toast.error("Please fill in required fields");
-      return;
-    }
+  const submitPayment = async (): Promise<string | null> => {
+    if (submittingPayment.current) return null;
+    const amount = Number(paymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0) return "Enter a payment amount greater than zero.";
+    if (!paymentMode) return "Select a payment mode.";
+    if (!selectedBooking?.id) return "Reopen Add Payment from the booking and try again.";
 
-    if (isSubmittingPayment) return;
+    submittingPayment.current = true;
     setIsSubmittingPayment(true);
 
     try {
-      const amount = parseFloat(paymentAmount);
-      
       // Determine payment_type based on selectedService
       let paymentType = "booking";
       if (selectedService) {
@@ -133,36 +132,33 @@ export function usePaymentDialog(onPaymentSuccess?: () => void) {
           booking_id: selectedBooking.id,
           amount: amount,
           payment_mode: paymentMode,
-          reference_number: paymentReference,
+          reference_number: paymentReference.trim() || null,
           city_id: paymentCityId || null,
           payment_date: new Date().toISOString().split('T')[0],
           payment_type: paymentType,
-          approval_status: "pending" // Payments start as pending - amounts update only on approval
+          approval_status: "pending"
         });
 
-      if (paymentError) throw paymentError;
-
-      // Recalculate the booking's total AND every linked service module's own
-      // paid/due amount, each strictly from payments matching its own type —
-      // this can't drift or leak across services regardless of which one this
-      // payment was for (see recalcAllModulesForBooking for why).
-      try {
-        await recalcAllModulesForBooking(selectedBooking.id);
-      } catch (e) {
-        console.error("Recalc booking/module totals after payment failed:", e);
+      if (paymentError) {
+        console.error("Payment insert failed:", paymentError);
+        if (paymentError.code === "42501") return "Your account does not have permission to add this payment.";
+        if (paymentError.code === "23503") return "The booking or payment city is no longer available. Reopen the form and check the details.";
+        return "Couldn’t confirm the payment was saved. Check View Payment before trying again.";
       }
 
-      if (selectedService) {
-        await fetchServiceTotals(selectedService);
-      }
-
+      // The insert trigger updates booking and service balances in the same transaction.
       toast.success("Payment added successfully (pending approval)");
       setShowPaymentDialog(false);
-      onPaymentSuccess?.();
+      void Promise.resolve().then(onPaymentSuccess).catch(error => {
+        console.error("Could not refresh balances after adding payment:", error);
+        toast.error("Payment was saved. Refresh the list to see the updated balance.");
+      });
+      return null;
     } catch (error) {
       console.error("Payment error:", error);
-      toast.error("Failed to add payment");
+      return "Couldn’t confirm the payment was saved. Check View Payment before trying again.";
     } finally {
+      submittingPayment.current = false;
       setIsSubmittingPayment(false);
     }
   };
