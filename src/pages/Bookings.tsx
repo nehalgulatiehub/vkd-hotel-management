@@ -527,99 +527,74 @@ export default function Bookings() {
   };
 
   const loadBookings = async () => {
-    const { data, error } = await retryRead(() => supabase
+    const pageSize = 200;
+    // Embed related rows by booking so the request does not grow with the number of UUIDs.
+    const fetchPage = (offset: number) => retryRead(() => supabase
       .from("bookings")
-      .select("*, agents(name), guests(first_name, last_name)")
+      .select(`
+        *, agents(name), guests(first_name, last_name),
+        creator:profiles!bookings_created_by_fkey(username, first_name, last_name),
+        hotel_bookings(own_hotel_id, room_type, notes, number_of_rooms, total_amount,
+          check_in_date, check_out_date, own_hotels(name)),
+        payments(amount, payment_type)
+      `)
       .neq("status", "cancelled")
-      // Only show own-hotel bookings here. Another-hotel / vehicle / safari / volvo
-      // bookings are visible on their own module detail pages.
       .eq("include_booking", true)
+      .not("hotel_bookings.own_hotel_id", "is", null)
       .order("created_at", { ascending: false })
+      .order("id")
+      .range(offset, offset + pageSize - 1)
     );
-    if (error) throw error;
-    if (!data?.length) return [];
-
-    // Fetch hotel bookings to show hotel and room names
-    const bookingIds = data.map(b => b.id);
-
-    // Fetch profiles for created_by users
-    const userIds = [...new Set(data.map(b => b.created_by).filter(Boolean))];
-    const profilesMap: Record<string, string> = {};
-
-    if (userIds.length > 0) {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id, username, first_name, last_name")
-        .in("id", userIds);
-
-      (profiles || []).forEach((p: any) => {
-        profilesMap[p.id] = p.username || `${p.first_name || ''} ${p.last_name || ''}`.trim() || "Unknown User";
-      });
+    const data: NonNullable<Awaited<ReturnType<typeof fetchPage>>["data"]> = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data: page, error } = await fetchPage(offset);
+      if (error) throw error;
+      const rows = page ?? [];
+      data.push(...rows);
+      if (rows.length < pageSize) break;
     }
-
-    const { data: hotelData, error: hotelError } = await retryRead(() => supabase
-      .from("hotel_bookings")
-      .select("*, own_hotels(name), another_hotels(name)")
-      .in("booking_id", bookingIds)
-    );
-    if (hotelError) throw hotelError;
 
     // Get room names for UUIDs
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const roomIds = [...new Set((hotelData || []).map((hb: any) => hb.room_type).filter((rt: any) => rt && uuidRegex.test(rt)))];
-    let roomsMap: Record<string, any> = {};
-
-    if (roomIds.length > 0) {
-      const { data: roomsData } = await supabase.from("rooms").select("id, room_type, room_number").in("id", roomIds);
-      roomsMap = (roomsData || []).reduce((acc: Record<string, any>, r: any) => ({ ...acc, [r.id]: { name: r.room_type || r.room_number, room_number: r.room_number } }), {});
+    const roomIds = [...new Set(data.flatMap(row => row.hotel_bookings)
+      .flatMap(hotel => hotel.room_type && uuidRegex.test(hotel.room_type) ? [hotel.room_type] : []))];
+    const roomsMap = new Map<string, { name: string; room_number: string }>();
+    for (let offset = 0; offset < roomIds.length; offset += 100) {
+      const { data: roomsData } = await retryRead(() => supabase.from("rooms")
+        .select("id, room_type, room_number").in("id", roomIds.slice(offset, offset + 100)));
+      for (const room of roomsData ?? []) {
+        roomsMap.set(room.id, { name: room.room_type || room.room_number, room_number: room.room_number });
+      }
     }
 
-    // Map hotel bookings to their booking_id with resolved room names.
-    // Only own-hotel rows belong on this page; another-hotel rows live on
-    // the Another Hotel module page with their own price.
-    const hotelBookingsMap: Record<string, any> = {};
-    hotelData?.filter((hb: any) => hb.own_hotel_id).forEach((hb: any) => {
-      const isUuid = hb.room_type && uuidRegex.test(hb.room_type);
-      const roomInfo = isUuid ? roomsMap[hb.room_type] : null;
-      hotelBookingsMap[hb.booking_id] = {
+    return data.map(({ hotel_bookings, payments, creator, ...booking }) => {
+      const hb = hotel_bookings[hotel_bookings.length - 1];
+      const roomId = hb?.room_type && uuidRegex.test(hb.room_type) ? hb.room_type : null;
+      const roomInfo = roomId ? roomsMap.get(roomId) : null;
+      const notes = parseHotelNotes(hb?.notes);
+      const info = hb ? {
         hotel_id: hb.own_hotel_id,
-        room_id: isUuid ? hb.room_type : null,
+        room_id: roomId,
         hotel_name: hb.own_hotels?.name || null,
-        room_type: isUuid ? (roomInfo?.name || hb.room_type) : hb.room_type,
-        room_number: parseHotelNotes(hb.notes).roomNumber || roomInfo?.room_number || null,
+        room_type: roomInfo?.name || hb.room_type,
+        room_number: notes.roomNumber || roomInfo?.room_number || null,
         number_of_rooms: hb.number_of_rooms,
         total_amount: Number(hb.total_amount) || 0,
         check_in_date: hb.check_in_date,
         check_out_date: hb.check_out_date,
-        package: parseHotelNotes(hb.notes).packageText || null
-      };
-    });
-
-    // Own-hotel received payment = payments not attributed to another module
-    const { data: paymentRows, error: paymentError } = await retryRead(() => supabase
-      .from("payments")
-      .select("booking_id, amount, payment_type")
-      .in("booking_id", bookingIds)
-    );
-    if (paymentError) throw paymentError;
-    const ownPaidMap: Record<string, number> = {};
-    (paymentRows || []).forEach((p: any) => {
-      if (!isOwnHotelPayment(p.payment_type)) return;
-      ownPaidMap[p.booking_id] = (ownPaidMap[p.booking_id] || 0) + (Number(p.amount) || 0);
-    });
-
-    // Attach hotel info and username to bookings
-    return data.map(b => {
-      const info = hotelBookingsMap[b.id] || null;
-      const ownTotal = info ? info.total_amount : 0;
-      const ownPaid = ownPaidMap[b.id] || 0;
+        package: notes.packageText || null
+      } : null;
+      const ownTotal = info?.total_amount ?? 0;
+      const ownPaid = payments.reduce((total, payment) =>
+        isOwnHotelPayment(payment.payment_type) ? total + (Number(payment.amount) || 0) : total, 0);
+      const creatorName = creator?.username || `${creator?.first_name || ""} ${creator?.last_name || ""}`.trim();
       return {
-        ...b,
+        ...booking,
         hotel_info: info,
         own_total_amount: ownTotal,
         own_paid_amount: ownPaid,
         own_due_amount: paymentBalance(ownTotal, ownPaid),
-        created_by_name: b.created_by ? (profilesMap[b.created_by] || "Unknown User") : "-"
+        created_by_name: booking.created_by ? creatorName || "Unknown User" : "-"
       };
     });
   };
