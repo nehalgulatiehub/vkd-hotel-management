@@ -19,6 +19,8 @@ import { ZoomableTable } from "@/components/ui/ZoomableTable";
 import { LegacyPanelHeader } from "@/components/legacy/LegacyPanelHeader";
 import { Button } from "@/components/ui/button";
 import { SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
+import { formatDisplayDate } from "@/utils/dateFormat";
+import { retryRead } from "@/integrations/supabase/retryRead";
 
 const MAROON_LIGHT = "#D6A7A1";
 const thStyle: React.CSSProperties = { padding: "2px 6px", textAlign: "left", fontWeight: "normal", fontSize: 13, color: "#000", backgroundColor: MAROON_LIGHT };
@@ -60,9 +62,13 @@ export default function HotelDetails() {
 
   const fetchHotelBookings = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from("hotel_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), another_hotels:hotel_id(id, name, city_id, cities(name))`).is("own_hotel_id", null).order("check_in_date", { ascending: false });
+    const { data, error } = await retryRead(() => supabase.from("hotel_bookings")
+      .select(`*, bookings(id, booking_number, reference, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), another_hotels:hotel_id(id, name, city_id, cities(name))`)
+      .is("own_hotel_id", null)
+      .order("check_in_date", { ascending: false, nullsFirst: false }));
     if (error) { toast.error("Failed to load hotel bookings"); setLoading(false); return; }
-    const rows = data || [];
+    const bookingTime = (row: NonNullable<typeof data>[number]) => Date.parse(row.bookings?.created_at || "") || 0;
+    const rows = (data || []).sort((a, b) => bookingTime(b) - bookingTime(a));
     const bookingIds = [...new Set(rows.map((r: any) => r.booking_id).filter(Boolean))];
     let paidMap: Record<string, number> = {};
     if (bookingIds.length > 0) {
@@ -102,14 +108,20 @@ export default function HotelDetails() {
     if (filters.customer && !booking.bookings?.customer_name?.toLowerCase().includes(filters.customer.toLowerCase())) return false;
     if (filters.hotelId && booking.hotel_id !== filters.hotelId) return false;
     if (filters.cityId && booking.another_hotels?.city_id !== filters.cityId) return false;
-    if (filters.reference && !booking.bookings?.notes?.toLowerCase().includes(filters.reference.toLowerCase())) return false;
+    const reference = filters.reference?.trim().toLowerCase();
+    if (reference && ![booking.bookings.booking_number, booking.bookings.reference, booking.bookings.notes]
+      .some(value => value?.toLowerCase().includes(reference))) return false;
     if (filters.contact && !booking.bookings?.contact_no?.toLowerCase().includes(filters.contact.toLowerCase())) return false;
     if (filters.email && !booking.bookings?.email?.toLowerCase().includes(filters.email.toLowerCase())) return false;
     if (filters.user && booking.bookings?.created_by !== filters.user) return false;
     return true;
   });
 
-  const { paginatedItems, currentPage, totalPages, goToPage, totalItems, startIndex, endIndex } = usePagination(filteredBookings);
+  const { paginatedItems, currentPage, totalPages, goToPage, resetPage, totalItems, startIndex, endIndex } = usePagination(filteredBookings);
+
+  useEffect(() => {
+    resetPage();
+  }, [filters]);
   const totalBookingPrice = filteredBookings.reduce((s, b) => s + (b.room_rate || 0), 0);
   const totalSellingPrice = filteredBookings.reduce((s, b) => s + (b.total_amount || 0), 0);
   const netProfit = totalSellingPrice - totalBookingPrice;
@@ -132,7 +144,7 @@ export default function HotelDetails() {
         }
       />
 
-      <DetailPageFilters options={{ showType: true, showAgent: true, showUser: true, showCustomer: true, showReference: true, showHotel: true, showCity: true }} filters={filters} onFilterChange={setFilters} onSearch={fetchHotelBookings} />
+      <DetailPageFilters options={{ showType: true, showAgent: true, showUser: true, showCustomer: true, showReference: true, showHotel: true, showCity: true }} filters={filters} onFilterChange={setFilters} onSearch={() => { resetPage(); void fetchHotelBookings(); }} />
 
       <ZoomableTable style={{ border: "1px solid #ccc", borderTop: "none" }}>
         {loading ? <div style={{ textAlign: "center", padding: 32, color: "#999" }}>Loading...</div> : (
@@ -148,9 +160,9 @@ export default function HotelDetails() {
                   <td style={tdStyle}>{startIndex + idx}</td>
                   <td style={tdStyle}>{booking.bookings?.booking_type === "agent" ? <><div>Agent</div><div style={{ fontSize: 10 }}>{booking.bookings?.agents?.name || ""}</div></> : "Direct"}</td>
                   <td style={tdStyle}>{booking.bookings?.created_by ? (profilesMap[booking.bookings.created_by] || "User") : "-"}</td>
-                  <td style={tdStyle}><div style={{ fontWeight: "bold" }}>{booking.bookings?.customer_name || "-"}</div><div style={{ fontSize: 10 }}>Contact No.: {booking.bookings?.contact_no || ""}</div></td>
+                  <td style={tdStyle}><div style={{ fontWeight: "bold" }}>{booking.bookings?.customer_name || "-"}</div><div style={{ fontSize: 10 }}>{booking.bookings?.booking_number}</div><div style={{ fontSize: 10 }}>Contact No.: {booking.bookings?.contact_no || ""}</div></td>
                   <td style={tdStyle}>
-                    <div><strong>Hotel Name :</strong> {booking.another_hotels?.name || "-"}</div>
+                    <div><strong>Hotel Name :</strong> {booking.another_hotels?.name || (booking.hotel_id ? "-" : "Hotel not selected")}</div>
                     <div><strong>City :</strong> <span style={{ color: "#c00", fontWeight: "bold" }}>{booking.another_hotels?.cities?.name?.toUpperCase() || "-"}</span></div>
                     <div><strong>No of Rooms :</strong> {booking.number_of_rooms || 0}</div>
                     <div><strong>Room Type :</strong> {roomName(booking.room_type)}</div>
@@ -160,9 +172,9 @@ export default function HotelDetails() {
                     <div><strong>Due Payment :</strong> Rs. {paymentBalance(booking.total_amount, booking.paid_amount).toLocaleString('en-IN')} /-</div>
                   </td>
                   <td style={tdStyle}>
-                    <div><strong>Date :</strong>{booking.check_in_date ? format(new Date(booking.check_in_date), "dd/MM/yyyy") : "-"}</div>
-                    <div><strong>Booking From</strong></div><div>:{booking.check_in_date ? format(new Date(booking.check_in_date), "dd/MM/yyyy") : "-"}</div>
-                    <div><strong>Booking To</strong></div><div>:{booking.check_out_date ? format(new Date(booking.check_out_date), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking Date :</strong> {booking.bookings?.created_at ? format(new Date(booking.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking From</strong></div><div>:{formatDisplayDate(booking.check_in_date)}</div>
+                    <div><strong>Booking To</strong></div><div>:{formatDisplayDate(booking.check_out_date)}</div>
                     <div><strong>Note :</strong> {booking.bookings?.notes || ""}</div>
                   </td>
                   <td style={tdStyle}>
