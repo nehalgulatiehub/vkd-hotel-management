@@ -2,9 +2,10 @@ import { Header } from "@/components/layout/Header";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import React from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { retryRead } from "@/integrations/supabase/retryRead";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { usePaymentDialog } from "@/hooks/usePaymentDialog";
@@ -32,6 +33,8 @@ const toYMD = (val: any): string => {
 export default function BookingDue() {
   const navigate = useNavigate();
   const [bookings, setBookings] = useState<any[]>([]);
+  const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "error">("loading");
+  const bookingRequest = useRef(0);
   const [agents, setAgents] = useState<any[]>([]);
   const [ownHotels, setOwnHotels] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -111,106 +114,97 @@ export default function BookingDue() {
   };
 
   const fetchBookingsWithDue = async () => {
-    const { data, error } = await supabase
-      .from("bookings")
-      .select("*, agents(name)")
-      .neq("status", "cancelled");
+    const request = ++bookingRequest.current;
+    setLoadStatus("loading");
 
-    if (error) {
-      toast.error("Failed to load bookings with due amount");
-    } else {
-      // Derive this page strictly from own-hotel rows and own-hotel payments.
-      // The parent booking totals include every selected service and therefore
-      // cannot be used for the Booking Due page.
-      const bookingIds = (data || []).map(b => b.id);
-      if (bookingIds.length > 0) {
-        const [{ data: hotelData }, { data: paymentRows }] = await Promise.all([
-          supabase
-            .from("hotel_bookings")
-            .select("*, own_hotels(name)")
-            .in("booking_id", bookingIds)
-            .not("own_hotel_id", "is", null),
-          supabase
-            .from("payments")
-            .select("booking_id, amount, payment_type")
-            .in("booking_id", bookingIds),
-        ]);
-        
-        // Get room names for UUIDs
-        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        const roomIds = [...new Set((hotelData || []).map((hb: any) => hb.room_type).filter((rt: any) => rt && uuidRegex.test(rt)))];
-        let roomsMap: Record<string, string> = {};
-        
-        if (roomIds.length > 0) {
-          const { data: roomsData } = await supabase.from("rooms").select("id, room_type, room_number").in("id", roomIds);
-          roomsMap = (roomsData || []).reduce((acc: Record<string, string>, r: any) => ({ ...acc, [r.id]: r.room_type || r.room_number }), {});
-        }
-        
-        // Map own-hotel rows and add their prices when a booking contains more
-        // than one own-hotel row.
-        const hotelBookingsMap: Record<string, any> = {};
-        hotelData?.forEach((hb: any) => {
-          const isUuid = hb.room_type && uuidRegex.test(hb.room_type);
-          const existing = hotelBookingsMap[hb.booking_id];
-          if (existing) {
-            existing.total_amount += Number(hb.total_amount) || 0;
-            existing.number_of_rooms += Number(hb.number_of_rooms) || 0;
-            if (hb.check_in_date && (!existing.check_in_date || hb.check_in_date < existing.check_in_date)) {
-              existing.check_in_date = hb.check_in_date;
-            }
-            if (hb.check_out_date && (!existing.check_out_date || hb.check_out_date > existing.check_out_date)) {
-              existing.check_out_date = hb.check_out_date;
-            }
-          } else {
-            hotelBookingsMap[hb.booking_id] = {
-              hotel_id: hb.own_hotel_id,
-              room_id: isUuid ? hb.room_type : null,
-              hotel_name: hb.own_hotels?.name || null,
-              room_type: isUuid ? (roomsMap[hb.room_type] || hb.room_type) : hb.room_type,
-              number_of_rooms: Number(hb.number_of_rooms) || 0,
-              notes: hb.notes,
-              total_amount: Number(hb.total_amount) || 0,
-              check_in_date: hb.check_in_date,
-              check_out_date: hb.check_out_date,
-            };
-          }
-        });
+    try {
+      const pageSize = 200;
+      const fetchPage = (offset: number) => retryRead(() => supabase
+        .from("bookings")
+        .select(`*, agents(name),
+          hotel_bookings!inner(own_hotel_id, room_type, notes, number_of_rooms, total_amount, check_in_date, check_out_date, own_hotels(name)),
+          payments(amount, payment_type)`)
+        .neq("status", "cancelled")
+        .not("hotel_bookings.own_hotel_id", "is", null)
+        .order("id")
+        .range(offset, offset + pageSize - 1));
+      const bookingsWithDetails: NonNullable<Awaited<ReturnType<typeof fetchPage>>["data"]> = [];
 
-        const ownPaidMap: Record<string, number> = {};
-        (paymentRows || []).forEach((payment: any) => {
-          if (!isOwnHotelPayment(payment.payment_type)) return;
-          ownPaidMap[payment.booking_id] =
-            (ownPaidMap[payment.booking_id] || 0) + (Number(payment.amount) || 0);
-        });
-
-        const bookingsWithHotelInfo = (data || [])
-          .map(booking => {
-            const hotelInfo = hotelBookingsMap[booking.id];
-            if (!hotelInfo) return null;
-            const ownTotal = hotelInfo.total_amount;
-            const ownPaid = ownPaidMap[booking.id] || 0;
-            const ownDue = Math.max(ownTotal - ownPaid, 0);
-            if (ownDue <= 0) return null;
-            return {
-              ...booking,
-              total_amount: ownTotal,
-              paid_amount: ownPaid,
-              due_amount: ownDue,
-              check_in_date: hotelInfo.check_in_date || booking.check_in_date,
-              check_out_date: hotelInfo.check_out_date || booking.check_out_date,
-              hotel_info: hotelInfo,
-            };
-          })
-          .filter(Boolean)
-          .sort((a: any, b: any) => {
-            const aBookingFrom = toYMD(a.check_in_date) || "9999-12-31";
-            const bBookingFrom = toYMD(b.check_in_date) || "9999-12-31";
-            return aBookingFrom.localeCompare(bBookingFrom);
-          });
-        setBookings(bookingsWithHotelInfo);
-      } else {
-        setBookings([]);
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await fetchPage(offset);
+        if (request !== bookingRequest.current) return;
+        if (error) throw error;
+        bookingsWithDetails.push(...data);
+        if (data.length < pageSize) break;
       }
+
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const openBookings = bookingsWithDetails.flatMap(({ hotel_bookings, payments, ...booking }) => {
+        const [firstHotel, ...remainingHotels] = hotel_bookings;
+        if (!firstHotel) return [];
+
+        // Parent booking totals include other services. Use only own-hotel amounts here.
+        const total = hotel_bookings.reduce((sum, hotel) => sum + (Number(hotel.total_amount) || 0), 0);
+        const paid = payments.reduce((sum, payment) =>
+          sum + (isOwnHotelPayment(payment.payment_type) ? Number(payment.amount) || 0 : 0), 0);
+        const due = total - paid;
+        if (due <= 0) return [];
+
+        let checkIn = firstHotel.check_in_date;
+        let checkOut = firstHotel.check_out_date;
+        for (const hotel of remainingHotels) {
+          if (hotel.check_in_date && (!checkIn || hotel.check_in_date < checkIn)) checkIn = hotel.check_in_date;
+          if (hotel.check_out_date && (!checkOut || hotel.check_out_date > checkOut)) checkOut = hotel.check_out_date;
+        }
+
+        const roomType = firstHotel.room_type;
+        return [{
+          ...booking,
+          total_amount: total,
+          paid_amount: paid,
+          due_amount: due,
+          check_in_date: checkIn || booking.check_in_date,
+          check_out_date: checkOut || booking.check_out_date,
+          hotel_info: {
+            hotel_id: firstHotel.own_hotel_id,
+            hotel_name: firstHotel.own_hotels?.name || null,
+            room_id: roomType && uuidRegex.test(roomType) ? roomType : null,
+            room_type: roomType,
+            number_of_rooms: hotel_bookings.reduce((sum, hotel) => sum + (Number(hotel.number_of_rooms) || 0), 0),
+            notes: firstHotel.notes,
+          },
+        }];
+      });
+
+      const roomIds = [...new Set(openBookings.flatMap(({ hotel_info }) => hotel_info.room_id ? [hotel_info.room_id] : []))];
+      const roomNames = new Map<string, string>();
+      for (let offset = 0; offset < roomIds.length; offset += 100) {
+        const { data } = await retryRead(() => supabase
+          .from("rooms")
+          .select("id, room_type, room_number")
+          .in("id", roomIds.slice(offset, offset + 100)));
+        if (request !== bookingRequest.current) return;
+        for (const room of data ?? []) {
+          roomNames.set(room.id, room.room_type || room.room_number);
+        }
+      }
+      for (const { hotel_info } of openBookings) {
+        if (hotel_info.room_id) {
+          hotel_info.room_type = roomNames.get(hotel_info.room_id) || hotel_info.room_type;
+        }
+      }
+
+      openBookings.sort((a, b) => {
+        const aBookingFrom = toYMD(a.check_in_date) || "9999-12-31";
+        const bBookingFrom = toYMD(b.check_in_date) || "9999-12-31";
+        return aBookingFrom.localeCompare(bBookingFrom);
+      });
+      setBookings(openBookings);
+      setLoadStatus("ready");
+    } catch (error) {
+      if (request !== bookingRequest.current) return;
+      console.error("Failed to load bookings with due amount", error);
+      setLoadStatus("error");
     }
   };
 
@@ -566,10 +560,17 @@ export default function BookingDue() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredBookings.length === 0 ? (
+                  {loadStatus !== "ready" || filteredBookings.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="border border-[#c99] px-4 py-8 text-center text-muted-foreground">
-                        No bookings with due amount found
+                        {loadStatus === "loading" && "Loading bookings with due amount…"}
+                        {loadStatus === "ready" && "No bookings with due amount found"}
+                        {loadStatus === "error" && (
+                          <>
+                            Couldn’t load bookings with due amount.{" "}
+                            <button type="button" className="underline" onClick={fetchBookingsWithDue}>Try again</button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -698,18 +699,19 @@ export default function BookingDue() {
               </table>
             </div>
 
-            {/* Summary Footer */}
-            <div className="flex justify-end gap-6 p-4 border-t" style={{ backgroundColor: "#FDE1E1", borderColor: "#FFC1C1" }}>
-              <div className="text-xs">
-                <span className="font-semibold">Total Booking Price:</span> ₹{totalAmount.toLocaleString("en-IN")}
+            {loadStatus === "ready" && (
+              <div className="flex justify-end gap-6 p-4 border-t" style={{ backgroundColor: "#FDE1E1", borderColor: "#FFC1C1" }}>
+                <div className="text-xs">
+                  <span className="font-semibold">Total Booking Price:</span> ₹{totalAmount.toLocaleString("en-IN")}
+                </div>
+                <div className="text-xs">
+                  <span className="font-semibold">Total Received Payment:</span> ₹{totalPaid.toLocaleString("en-IN")}
+                </div>
+                <div className="text-xs text-destructive">
+                  <span className="font-semibold">Total Due Payment:</span> ₹{totalDue.toLocaleString("en-IN")}
+                </div>
               </div>
-              <div className="text-xs">
-                <span className="font-semibold">Total Received Payment:</span> ₹{totalPaid.toLocaleString("en-IN")}
-              </div>
-              <div className="text-xs text-destructive">
-                <span className="font-semibold">Total Due Payment:</span> ₹{totalDue.toLocaleString("en-IN")}
-              </div>
-            </div>
+            )}
           </CardContent>
         </Card>
 
