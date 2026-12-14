@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { CASH_IN_BANK_MODE } from "@/utils/paymentMode";
 import { Header } from "@/components/layout/Header";
 import { Card, CardContent } from "@/components/ui/card";
@@ -94,7 +95,7 @@ export default function SafariDue() {
   const fetchSafariBookings = async () => {
     const { data, error } = await supabase
       .from("safari_bookings")
-      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, created_by, agents(name))")
+      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, updated_at, created_by, agents(name))")
       .gt("due_amount", 0)
       .order("safari_date", { ascending: true });
     
@@ -349,7 +350,7 @@ export default function SafariDue() {
                           <div className="text-destructive"><strong>Due Payment :</strong> Rs. {(booking.due_amount || 0).toLocaleString("en-IN")}/-</div>
                         </td>
                         <td className="border border-[#c99] px-3 py-2 text-xs align-top">
-                          <div><strong>Date :</strong>{booking.bookings?.created_at ? new Date(booking.bookings.created_at).toLocaleDateString("en-GB") : "-"}</div>
+                          <div><strong>Date :</strong>{formatBookingDate(booking.bookings)}</div>
                           <div><strong>Safari Date</strong></div>
                           <div>:{booking.safari_date ? new Date(booking.safari_date).toLocaleDateString("en-GB") : "-"}</div>
                         </td>

@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { CASH_IN_BANK_MODE } from "@/utils/paymentMode";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
@@ -28,6 +29,7 @@ interface SafariWithBooking {
     address: string | null;
     booking_type: string | null;
     created_at: string | null;
+    updated_at: string | null;
     total_amount: number | null;
     paid_amount: number | null;
     due_amount: number | null;
@@ -75,7 +77,7 @@ export default function ViewSafariDue() {
   const fetchSafaris = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from("safari_bookings").select(`id, safari_name, safari_date, number_of_persons, rate_per_person, total_amount, paid_amount, due_amount, booking:bookings(id, booking_number, customer_name, contact_no, address, booking_type, created_at, created_by, total_amount, paid_amount, due_amount, agents(name))`).gt("due_amount", 0).order("safari_date", { ascending: false });
+      const { data, error } = await supabase.from("safari_bookings").select(`id, safari_name, safari_date, number_of_persons, rate_per_person, total_amount, paid_amount, due_amount, booking:bookings(id, booking_number, customer_name, contact_no, address, booking_type, created_at, updated_at, created_by, total_amount, paid_amount, due_amount, agents(name))`).gt("due_amount", 0).order("safari_date", { ascending: false });
       if (error) throw error;
       setSafaris(data || []);
     } catch (error) { console.error("Error fetching safaris:", error); }
@@ -212,7 +214,7 @@ export default function ViewSafariDue() {
                       <div style={{ color: "#c00" }}><strong>Due Payment :</strong> Rs. {safari.due_amount?.toLocaleString("en-IN") || 0}/-</div>
                     </ThemedTD>
                     <ThemedTD>
-                      <div><strong>Date :</strong> {safari.booking?.created_at ? new Date(safari.booking.created_at).toLocaleDateString("en-GB") : "-"}</div>
+                      <div><strong>Date :</strong> {formatBookingDate(safari.booking)}</div>
                       <div><strong>Safari Date :</strong></div>
                       <div>{safari.safari_date ? new Date(safari.safari_date).toLocaleDateString("en-GB") : "-"}</div>
                     </ThemedTD>

@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { CancelBookingButton } from "@/components/booking/CancelBookingButton";
 import { Header } from "@/components/layout/Header";
 import { Card, CardContent } from "@/components/ui/card";
@@ -60,7 +61,7 @@ export function ServiceDuePage({ config }: { config: ServiceDuePageConfig }) {
     setLoading(true);
     const { data, error } = await (supabase as any)
       .from(config.table)
-      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, created_by, agent_id, agents(name))")
+      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, updated_at, created_by, agent_id, agents(name))")
       .gt("due_amount", 0)
       .order(config.dateField, { ascending: true });
     if (error) toast.error(`Failed to load ${config.label} due amounts`);
@@ -220,7 +221,7 @@ export function ServiceDuePage({ config }: { config: ServiceDuePageConfig }) {
                             <div className="text-destructive"><strong>Due Payment :</strong> Rs. {(r.due_amount || 0).toLocaleString("en-IN")}/-</div>
                           </td>
                           <td className="border border-[#c99] px-3 py-2 text-xs align-top">
-                            <div><strong>Booking Date :</strong> {fmt(b?.created_at)}</div>
+                            <div><strong>Booking Date :</strong> {formatBookingDate(b)}</div>
                             <div><strong>{config.label} Date :</strong> {fmt(r[config.dateField])}</div>
                           </td>
                           <td className="border border-[#c99] px-3 py-2 align-top">

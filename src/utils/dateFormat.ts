@@ -46,6 +46,24 @@ export function formatDisplayDate(value: string | Date | null | undefined, fallb
   return parsed ? formatUtcDate(parsed) : fallback;
 }
 
+const bookingDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+export function formatBookingDate(booking?: {
+  updated_at?: string | null;
+  created_at?: string | null;
+} | null): string {
+  const timestamp = booking?.updated_at || booking?.created_at;
+  if (!timestamp) return "-";
+
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? "-" : bookingDateFormatter.format(date);
+}
+
 export function replaceIsoDatesInText(text: string) {
   return text.replace(/\b(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)?\b/g, (match) => {
     return formatDisplayDate(match, match);

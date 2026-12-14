@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { CASH_IN_BANK_MODE } from "@/utils/paymentMode";
 import { Header } from "@/components/layout/Header";
 import { Card, CardContent } from "@/components/ui/card";
@@ -73,7 +74,7 @@ export default function DelhiManaliDue() {
   const fetchVolvoBookings = async () => {
     const { data, error } = await supabase
       .from("volvo_bookings")
-      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, created_by, agents(name))")
+      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, updated_at, created_by, agents(name))")
       .eq("route", "delhi_manali")
       .gt("due_amount", 0)
       .order("travel_date", { ascending: true });
@@ -298,7 +299,7 @@ export default function DelhiManaliDue() {
                           <div className="text-destructive"><strong>Due Payment :</strong> Rs. {booking.due_amount?.toLocaleString("en-IN") || 0}/-</div>
                         </td>
                         <td className="border border-[#c99] px-3 py-2 text-xs align-top">
-                          <div><strong>Date :</strong>{booking.bookings?.created_at ? new Date(booking.bookings.created_at).toLocaleDateString("en-GB") : "-"}</div>
+                          <div><strong>Date :</strong>{formatBookingDate(booking.bookings)}</div>
                           <div><strong>Travel Date</strong></div>
                           <div>:{booking.travel_date ? new Date(booking.travel_date).toLocaleDateString("en-GB") : "-"}</div>
                         </td>

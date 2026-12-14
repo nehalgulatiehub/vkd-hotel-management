@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -39,7 +40,7 @@ export default function AdminVehicleTransporterMoneyDetail() {
 
   const fetchVehicleBookings = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from("vehicle_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), transporter:transporters(id, name)`).order("pickup_date", { ascending: false });
+    const { data, error } = await supabase.from("vehicle_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, updated_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), transporter:transporters(id, name)`).order("pickup_date", { ascending: false });
     if (error) toast.error("Failed to load vehicle bookings"); else setVehicleBookings(data || []);
     setLoading(false);
   };
@@ -98,7 +99,7 @@ export default function AdminVehicleTransporterMoneyDetail() {
                 <ThemedTR key={booking.id} index={idx}>
                   <ThemedTD>{startIndex + idx}</ThemedTD>
                   <ThemedTD>{booking.transporter?.name || "-"}</ThemedTD>
-                  <ThemedTD>{booking.bookings?.created_at ? format(new Date(booking.bookings.created_at), "dd/MM/yyyy") : "-"}</ThemedTD>
+                  <ThemedTD>{formatBookingDate(booking.bookings)}</ThemedTD>
                   <ThemedTD>{booking.bookings?.customer_name || "-"}</ThemedTD>
                   <ThemedTD>{booking.pickup_date ? format(new Date(booking.pickup_date), "dd/MM/yyyy") : "-"}</ThemedTD>
                   <ThemedTD>Another Vehicle Booking Price : Rs {(booking.total_amount || 0).toLocaleString('en-IN')} /-</ThemedTD>

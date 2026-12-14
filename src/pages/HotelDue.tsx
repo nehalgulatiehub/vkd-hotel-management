@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { CASH_IN_BANK_MODE } from "@/utils/paymentMode";
 import { CancelBookingButton } from "@/components/booking/CancelBookingButton";
 import { Header } from "@/components/layout/Header";
@@ -104,7 +105,7 @@ const fetchHotels = async () => {
       .from("hotel_bookings")
       .select(`
         *,
-        bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, total_amount, paid_amount, due_amount, created_at, created_by, agents(name)),
+        bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, total_amount, paid_amount, due_amount, created_at, updated_at, created_by, agents(name)),
         another_hotels:hotel_id(name),
         own_hotels(name)
       `)
@@ -381,7 +382,7 @@ const fetchHotels = async () => {
                           <div className="text-destructive"><strong>Due Payment :</strong> Rs. {booking.due_amount?.toLocaleString("en-IN") || 0}/-</div>
                         </td>
                         <td className="border border-[#c99] px-3 py-2 text-xs align-top">
-                          <div><strong>Date :</strong>{booking.bookings?.created_at ? new Date(booking.bookings.created_at).toLocaleDateString("en-GB") : "-"}</div>
+                          <div><strong>Date :</strong>{formatBookingDate(booking.bookings)}</div>
                           <div className="text-right"><strong>Booking From</strong></div>
                           <div className="text-right">:{booking.check_in_date ? new Date(booking.check_in_date).toLocaleDateString("en-GB") : "-"}</div>
                           <div className="text-right"><strong>Booking To</strong></div>

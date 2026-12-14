@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { CancelBookingButton } from "@/components/booking/CancelBookingButton";
 import { useState, useEffect } from "react";
@@ -72,7 +73,7 @@ export function ServiceModuleDetails({ config }: { config: ServiceModuleConfig }
     setLoading(true);
     const { data, error } = await (supabase as any)
       .from(config.table)
-      .select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name))`)
+      .select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, updated_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name))`)
       .order(config.dateField, { ascending: false });
     if (error) { toast.error(`Failed to load ${config.label.toLowerCase()} bookings`); } else { setRows(data || []); }
     setLoading(false);
@@ -157,7 +158,7 @@ export function ServiceModuleDetails({ config }: { config: ServiceModuleConfig }
                   </td>
                   <td style={tdStyle}>
                     <div><strong>Journey Date</strong></div><div>:{row[config.dateField] ? format(new Date(row[config.dateField]), "dd/MM/yyyy") : "-"}</div>
-                    <div><strong>Booking Date</strong></div><div>:{row.bookings?.created_at ? format(new Date(row.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking Date</strong></div><div>:{formatBookingDate(row.bookings)}</div>
                   </td>
                   <td style={tdStyle}>
                     {(() => {

@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { format } from "date-fns";
 import { DetailPageFilters, getDefaultFilters, FilterValues } from "@/components/ui/DetailPageFilters";
 import { usePagination } from "@/hooks/usePagination";
 import { TablePagination } from "@/components/ui/TablePagination";
@@ -19,7 +18,7 @@ import { ZoomableTable } from "@/components/ui/ZoomableTable";
 import { LegacyPanelHeader } from "@/components/legacy/LegacyPanelHeader";
 import { Button } from "@/components/ui/button";
 import { SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
-import { formatDisplayDate } from "@/utils/dateFormat";
+import { formatDisplayDate, formatBookingDate } from "@/utils/dateFormat";
 import { retryRead } from "@/integrations/supabase/retryRead";
 
 const MAROON_LIGHT = "#D6A7A1";
@@ -63,7 +62,7 @@ export default function HotelDetails() {
   const fetchHotelBookings = async () => {
     setLoading(true);
     const { data, error } = await retryRead(() => supabase.from("hotel_bookings")
-      .select(`*, bookings(id, booking_number, reference, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), another_hotels:hotel_id(id, name, city_id, cities(name))`)
+      .select(`*, bookings(id, booking_number, reference, customer_name, email, status, contact_no, booking_type, created_at, updated_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), another_hotels:hotel_id(id, name, city_id, cities(name))`)
       .is("own_hotel_id", null)
       .order("check_in_date", { ascending: false, nullsFirst: false }));
     if (error) { toast.error("Failed to load hotel bookings"); setLoading(false); return; }
@@ -172,7 +171,7 @@ export default function HotelDetails() {
                     <div><strong>Due Payment :</strong> Rs. {paymentBalance(booking.total_amount, booking.paid_amount).toLocaleString('en-IN')} /-</div>
                   </td>
                   <td style={tdStyle}>
-                    <div><strong>Booking Date :</strong> {booking.bookings?.created_at ? format(new Date(booking.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking Date :</strong> {formatBookingDate(booking.bookings)}</div>
                     <div><strong>Booking From</strong></div><div>:{formatDisplayDate(booking.check_in_date)}</div>
                     <div><strong>Booking To</strong></div><div>:{formatDisplayDate(booking.check_out_date)}</div>
                     <div><strong>Note :</strong> {booking.bookings?.notes || ""}</div>

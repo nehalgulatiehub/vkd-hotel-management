@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { BookingConfirmationVoucher } from "@/components/booking/BookingConfirmationVoucher";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { CancelBookingButton } from "@/components/booking/CancelBookingButton";
@@ -65,7 +66,7 @@ export default function SafariDetails() {
 
   const fetchSafariBookings = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from("safari_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name))`).order("safari_date", { ascending: false });
+    const { data, error } = await supabase.from("safari_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, updated_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name))`).order("safari_date", { ascending: false });
     if (error) { toast.error("Failed to load safari bookings"); } else { setSafariBookings(data || []); }
     setLoading(false);
   };
@@ -179,7 +180,7 @@ export default function SafariDetails() {
                   </td>
                   <td style={tdStyle}>
                     <div><strong>Journey Date</strong></div><div>:{booking.safari_date ? format(new Date(booking.safari_date), "dd/MM/yyyy") : "-"}</div>
-                    <div><strong>Booking Date</strong></div><div>:{booking.bookings?.created_at ? format(new Date(booking.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking Date</strong></div><div>:{formatBookingDate(booking.bookings)}</div>
                   </td>
                   <td style={tdStyle}>
                     {(() => {

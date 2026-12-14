@@ -1,3 +1,4 @@
+import { formatBookingDate, formatDisplayDate } from "@/utils/dateFormat";
 import { parseVolvoDetails } from "@/utils/bookingNotes";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { format } from "date-fns";
@@ -101,7 +102,7 @@ export function BookingDetailsDialog({
       renderRow("Hotel Name :", h.own_hotels?.name, `own-n-${i}`),
       renderRow("Number of Rooms :", h.number_of_rooms, `own-r-${i}`),
       renderRow("Room Name :", roomName(h.room_type), `own-rt-${i}`),
-      renderRow("Hotel Booking Date :", formatDate(b.created_at), `own-bd-${i}`),
+      renderRow("Hotel Booking Date :", formatBookingDate(b), `own-bd-${i}`),
       renderRow("Hotel Check In :", formatDate(h.check_in_date), `own-ci-${i}`),
       renderRow("Hotel Check Out :", formatDate(h.check_out_date), `own-co-${i}`),
       renderRow("Room Selling Price :", formatPrice(h.total_amount), `own-sp-${i}`),
@@ -115,7 +116,7 @@ export function BookingDetailsDialog({
       renderRow("Another Hotel Name :", h.another_hotels?.name, `ah-n-${i}`),
       renderRow("Number of Rooms :", h.number_of_rooms, `ah-r-${i}`),
       renderRow("Room Type :", roomName(h.room_type), `ah-rt-${i}`),
-      renderRow("Hotel Booking Date :", formatDate(b.created_at), `ah-bd-${i}`),
+      renderRow("Hotel Booking Date :", formatBookingDate(b), `ah-bd-${i}`),
       renderRow("Hotel Check In :", formatDate(h.check_in_date), `ah-ci-${i}`),
       renderRow("Hotel Check Out :", formatDate(h.check_out_date), `ah-co-${i}`),
       renderRow("Room Booking Price :", formatPrice(h.room_rate), `ah-bp-${i}`),
@@ -128,7 +129,7 @@ export function BookingDetailsDialog({
     sections.push(
       renderSectionHeader("Safari :", `sf-h-${i}`),
       renderRow("Transporter :", s.safari_name, `sf-n-${i}`),
-      renderRow("Safari Booking Date :", formatDate(b.created_at), `sf-bd-${i}`),
+      renderRow("Safari Booking Date :", formatBookingDate(b), `sf-bd-${i}`),
       renderRow("Safari Date :", formatDate(s.safari_date), `sf-d-${i}`),
       renderRow("No of Safari :", s.number_of_persons, `sf-p-${i}`),
       renderRow("Safari Booking Price :", formatPrice(s.rate_per_person), `sf-bp-${i}`),
@@ -145,7 +146,10 @@ export function BookingDetailsDialog({
       renderRow("Ticket No. :", details.ticketNumber, `${prefix}-tn`),
       renderRow("Seat No. :", details.seatNumbers, `${prefix}-sn`),
       renderRow("Transporter :", transporterName(details.transporterId), `${prefix}-tr`),
-      renderRow("Volvo Booking Date :", formatDate(details.bookingDate || b.created_at), `${prefix}-bd`),
+      renderRow("Volvo Booking Date :", formatBookingDate(b), `${prefix}-bd`),
+      ...(details.bookingDate
+        ? [renderRow("Ticket Booking Date :", formatDisplayDate(details.bookingDate), `${prefix}-ticket-bd`)]
+        : []),
       renderRow("Volvo Journey Date :", formatDate(v.travel_date), `${prefix}-jd`),
       renderRow("Volvo Booking Price :", formatPrice(v.rate_per_seat), `${prefix}-bp`),
       renderRow("Volvo Selling Price :", formatPrice(v.total_amount), `${prefix}-sp`),
@@ -167,7 +171,7 @@ export function BookingDetailsDialog({
       renderRow("Vehicle Booking Price :", formatPrice(v.rate), `vh-bp-${i}`),
       renderRow("Vehicle Selling Price :", formatPrice(v.total_amount), `vh-sp-${i}`),
       renderRow("Transporter :", v.transporters?.name || transporterName(v.transporter_id), `vh-tr-${i}`),
-      renderRow("Vehicle Booking Date :", formatDate(b.created_at), `vh-bd-${i}`),
+      renderRow("Vehicle Booking Date :", formatBookingDate(b), `vh-bd-${i}`),
       renderRow("Vehicle Journey Date :", formatDate(v.pickup_date), `vh-jd-${i}`),
       ...(v.notes ? [renderRow("Vehicle Notes :", v.notes, `vh-nt-${i}`)] : []),
     );
@@ -177,7 +181,7 @@ export function BookingDetailsDialog({
     sections.push(
       renderSectionHeader("Visa :", `vs-h-${i}`),
       renderRow("Visa Name :", v.visa_name, `vs-n-${i}`),
-      renderRow("Visa Booking Date :", formatDate(b.created_at), `vs-bd-${i}`),
+      renderRow("Visa Booking Date :", formatBookingDate(b), `vs-bd-${i}`),
       renderRow("Visa Date :", formatDate(v.visa_date), `vs-d-${i}`),
       renderRow("No of Persons :", v.number_of_persons, `vs-p-${i}`),
       renderRow("Visa Booking Price :", formatPrice(v.rate_per_person), `vs-bp-${i}`),
@@ -190,7 +194,7 @@ export function BookingDetailsDialog({
     sections.push(
       renderSectionHeader("Cruise :", `cr-h-${i}`),
       renderRow("Cruise Name :", c.cruise_name, `cr-n-${i}`),
-      renderRow("Cruise Booking Date :", formatDate(b.created_at), `cr-bd-${i}`),
+      renderRow("Cruise Booking Date :", formatBookingDate(b), `cr-bd-${i}`),
       renderRow("Cruise Date :", formatDate(c.cruise_date), `cr-d-${i}`),
       renderRow("No of Persons :", c.number_of_persons, `cr-p-${i}`),
       renderRow("Cruise Booking Price :", formatPrice(c.rate_per_person), `cr-bp-${i}`),
@@ -227,7 +231,7 @@ export function BookingDetailsDialog({
                   {serviceData?.notes && !data && renderRow("Package / Notes :", serviceData.notes)}
                   {b.special_requests && renderRow("Special Requests :", b.special_requests)}
                   {b.notes && renderRow("Booking Notes :", b.notes)}
-                  {renderRow("Date :", formatDate(b.created_at))}
+                  {renderRow("Date :", formatBookingDate(b))}
                 </tbody>
               </table>
             </div>

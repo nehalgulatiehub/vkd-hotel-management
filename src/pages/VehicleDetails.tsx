@@ -15,7 +15,7 @@ import { BookingDetailsDialog } from "@/components/booking/BookingDetailsDialog"
 import { BookingReceipt } from "@/components/booking/BookingReceipt";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfilesMap } from "@/hooks/useProfilesMap";
-import { formatDisplayDate } from "@/utils/dateFormat";
+import { formatDisplayDate, formatBookingDate } from "@/utils/dateFormat";
 import { ZoomableTable } from "@/components/ui/ZoomableTable";
 import { LegacyPanelHeader } from "@/components/legacy/LegacyPanelHeader";
 import { Button } from "@/components/ui/button";
@@ -54,7 +54,7 @@ export default function VehicleDetails() {
 
   const fetchVehicleBookings = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from("vehicle_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), transporters(name)`).order("pickup_date", { ascending: false });
+    const { data, error } = await supabase.from("vehicle_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, updated_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), transporters(name)`).order("pickup_date", { ascending: false });
     if (error) { toast.error("Failed to load vehicle bookings"); } else { setVehicleBookings(data || []); }
     setLoading(false);
   };
@@ -142,7 +142,7 @@ export default function VehicleDetails() {
                   </td>
                   <td style={tdStyle}>
                     <div><strong>Journey Date</strong></div><div>:{booking.pickup_date ? format(new Date(booking.pickup_date), "dd/MM/yyyy") : "-"}</div>
-                    <div><strong>Booking Date</strong></div><div>:{booking.bookings?.created_at ? format(new Date(booking.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking Date</strong></div><div>:{formatBookingDate(booking.bookings)}</div>
                     <div><strong>Note :</strong> {booking.bookings?.notes || ""}</div>
                   </td>
                   <td style={tdStyle}>

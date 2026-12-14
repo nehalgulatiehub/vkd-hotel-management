@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { CASH_IN_BANK_MODE } from "@/utils/paymentMode";
 import { CancelBookingButton } from "@/components/booking/CancelBookingButton";
 import { Header } from "@/components/layout/Header";
@@ -97,7 +98,7 @@ export default function VehicleDue() {
   const fetchVehicleBookings = async () => {
     const { data, error } = await supabase
       .from("vehicle_bookings")
-      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, created_by, agents(name)), transporters(name)")
+      .select("*, bookings(id, booking_number, customer_name, email, status, contact_no, address, booking_type, adults, children, check_in_date, check_out_date, notes, reference, created_at, updated_at, created_by, agents(name)), transporters(name)")
       .gt("due_amount", 0)
       .order("pickup_date", { ascending: true });
     
@@ -357,7 +358,7 @@ export default function VehicleDue() {
                           <div><strong>Journey Date</strong></div>
                           <div>:{booking.pickup_date ? new Date(booking.pickup_date).toLocaleDateString("en-GB") : "-"}</div>
                           <div><strong>Booking Date</strong></div>
-                          <div>:{booking.bookings?.created_at ? new Date(booking.bookings.created_at).toLocaleDateString("en-GB") : "-"}</div>
+                          <div>:{formatBookingDate(booking.bookings)}</div>
                         </td>
                         <td className="border border-[#c99] px-3 py-2 align-top">
                           <div className="flex flex-col gap-0.5">

@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { BookingConfirmationVoucher } from "@/components/booking/BookingConfirmationVoucher";
 import { withVolvoDetails } from "@/utils/bookingNotes";
 import { paymentBalance } from "@/utils/paymentBalance";
@@ -60,7 +61,7 @@ export default function VolvoDelhiManali() {
 
   const fetchVolvoBookings = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from("volvo_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name))`).eq("route", "delhi_manali").order("travel_date", { ascending: false });
+    const { data, error } = await supabase.from("volvo_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, updated_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name))`).eq("route", "delhi_manali").order("travel_date", { ascending: false });
     if (error) { toast.error("Failed to load Delhi-Manali volvo bookings"); } else { setVolvoBookings((data || []).map(withVolvoDetails)); }
     setLoading(false);
   };
@@ -142,7 +143,7 @@ export default function VolvoDelhiManali() {
                   </td>
                   <td style={tdStyle}>
                     <div><strong>Journey Date :</strong> {booking.travel_date ? format(new Date(booking.travel_date), "dd/MM/yyyy") : "-"}</div>
-                    <div><strong>Booking Date :</strong> {(booking.booking_date || booking.bookings?.created_at) ? format(new Date(booking.booking_date || booking.bookings.created_at), "dd/MM/yyyy") : "-"}</div>
+                    <div><strong>Booking Date :</strong> {formatBookingDate(booking.bookings)}</div>
                   </td>
                   <td style={tdStyle}>
                     {(() => {

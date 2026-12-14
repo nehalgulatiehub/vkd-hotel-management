@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -39,7 +40,7 @@ export default function AdminAnotherHotelMoneyDetail() {
 
   const fetchHotelBookings = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from("hotel_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), hotel:another_hotels(id, name)`).not("hotel_id", "is", null).order("check_in_date", { ascending: false });
+    const { data, error } = await supabase.from("hotel_bookings").select(`*, bookings(id, booking_number, customer_name, email, status, contact_no, booking_type, created_at, updated_at, notes, agent_id, created_by, total_amount, paid_amount, due_amount, agents(name)), hotel:another_hotels(id, name)`).not("hotel_id", "is", null).order("check_in_date", { ascending: false });
     if (error) toast.error("Failed to load hotel bookings"); else setHotelBookings(data || []);
     setLoading(false);
   };
@@ -97,7 +98,7 @@ export default function AdminAnotherHotelMoneyDetail() {
               {paginatedItems.length === 0 ? <ThemedEmptyRow colSpan={8} message="No hotel bookings found" /> : paginatedItems.map((booking, idx) => (
                 <ThemedTR key={booking.id} index={idx}>
                   <ThemedTD>{startIndex + idx}</ThemedTD>
-                  <ThemedTD>{booking.bookings?.created_at ? format(new Date(booking.bookings.created_at), "dd/MM/yyyy") : "-"}</ThemedTD>
+                  <ThemedTD>{formatBookingDate(booking.bookings)}</ThemedTD>
                   <ThemedTD>{booking.bookings?.customer_name || "-"}</ThemedTD>
                   <ThemedTD>{booking.hotel?.name || "-"}</ThemedTD>
                   <ThemedTD>{booking.check_in_date ? format(new Date(booking.check_in_date), "dd/MM/yyyy") : "-"}</ThemedTD>

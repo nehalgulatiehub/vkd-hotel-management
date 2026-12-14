@@ -1,4 +1,5 @@
 import { paymentBalance } from "@/utils/paymentBalance";
+import { formatBookingDate } from "@/utils/dateFormat";
 import { Header } from "@/components/layout/Header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -168,6 +169,10 @@ export default function BookingDetails() {
               <div>
                 <p className="text-sm text-muted-foreground">Booking Number</p>
                 <p className="font-semibold">{booking.booking_number}</p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Booking Date</p>
+                <p className="font-semibold">{formatBookingDate(booking)}</p>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Type</p>

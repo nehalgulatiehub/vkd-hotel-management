@@ -1,3 +1,4 @@
+import { formatBookingDate } from "@/utils/dateFormat";
 import { useState, useEffect } from "react";
 import React from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -131,13 +132,13 @@ export default function ViewDueAmount() {
       const roomIds = [...new Set(hotelRes.data.map((hb: any) => hb.room_type).filter((rt: any) => rt && uuidRegex.test(rt)))];
       let roomsMap: Record<string, string> = {};
       if (roomIds.length > 0) { const { data: roomsData } = await supabase.from("rooms").select("id, room_type, room_number").in("id", roomIds); roomsMap = (roomsData || []).reduce((acc: Record<string, string>, r: any) => ({ ...acc, [r.id]: r.room_type || r.room_number }), {}); }
-      setViewDetailOwnHotelInfo(hotelRes.data.filter((hb: any) => hb.own_hotel_id && hb.own_hotels?.name).map((hb: any) => ({ hotelName: hb.own_hotels?.name || "-", roomName: hb.room_type && uuidRegex.test(hb.room_type) ? (roomsMap[hb.room_type] || hb.room_type) : (hb.room_type || "-"), numberOfRooms: hb.number_of_rooms || 1, notes: hb.notes || "", checkIn: hb.check_in_date || "", checkOut: hb.check_out_date || "", totalAmount: hb.total_amount || 0, roomRate: hb.room_rate || 0, createdAt: booking.created_at })));
-      setViewDetailAnotherHotelInfo(hotelRes.data.filter((hb: any) => hb.hotel_id && hb.another_hotels?.name).map((hb: any) => ({ hotelName: hb.another_hotels?.name || "-", roomName: hb.room_type && uuidRegex.test(hb.room_type) ? (roomsMap[hb.room_type] || hb.room_type) : (hb.room_type || "-"), numberOfRooms: hb.number_of_rooms || 1, notes: hb.notes || "", checkIn: hb.check_in_date || "", checkOut: hb.check_out_date || "", totalAmount: hb.total_amount || 0, roomRate: hb.room_rate || 0, createdAt: booking.created_at })));
+      setViewDetailOwnHotelInfo(hotelRes.data.filter((hb: any) => hb.own_hotel_id && hb.own_hotels?.name).map((hb: any) => ({ hotelName: hb.own_hotels?.name || "-", roomName: hb.room_type && uuidRegex.test(hb.room_type) ? (roomsMap[hb.room_type] || hb.room_type) : (hb.room_type || "-"), numberOfRooms: hb.number_of_rooms || 1, notes: hb.notes || "", checkIn: hb.check_in_date || "", checkOut: hb.check_out_date || "", totalAmount: hb.total_amount || 0, roomRate: hb.room_rate || 0 })));
+      setViewDetailAnotherHotelInfo(hotelRes.data.filter((hb: any) => hb.hotel_id && hb.another_hotels?.name).map((hb: any) => ({ hotelName: hb.another_hotels?.name || "-", roomName: hb.room_type && uuidRegex.test(hb.room_type) ? (roomsMap[hb.room_type] || hb.room_type) : (hb.room_type || "-"), numberOfRooms: hb.number_of_rooms || 1, notes: hb.notes || "", checkIn: hb.check_in_date || "", checkOut: hb.check_out_date || "", totalAmount: hb.total_amount || 0, roomRate: hb.room_rate || 0 })));
     }
-    if (safariRes.data) setViewDetailSafariInfo(safariRes.data.map((sb: any) => ({ transporter: sb.transporters?.name || "-", safariDate: sb.safari_date, numberOfPersons: sb.number_of_persons || 0, ratePerPerson: sb.rate_per_person || 0, totalAmount: sb.total_amount || 0, createdAt: booking.created_at })));
-    if (vehicleRes.data) setViewDetailVehicleInfo(vehicleRes.data.map((vb: any) => ({ vehicleType: vb.vehicle_type || "-", transporter: vb.transporters?.name || "-", pickupDate: vb.pickup_date, rate: vb.rate || 0, totalAmount: vb.total_amount || 0, createdAt: booking.created_at })));
-    if (volvoDMRes.data) setViewDetailVolvoDMInfo(volvoDMRes.data.map((vb: any) => ({ numberOfSeats: vb.number_of_seats || 0, ticketNumber: vb.ticket_number || "-", seatNumbers: vb.seat_numbers || "-", transporter: vb.transporters?.name || "-", travelDate: vb.travel_date, ratePerSeat: vb.rate_per_seat || 0, totalAmount: vb.total_amount || 0, createdAt: booking.created_at })));
-    if (volvoMDRes.data) setViewDetailVolvoMDInfo(volvoMDRes.data.map((vb: any) => ({ numberOfSeats: vb.number_of_seats || 0, ticketNumber: vb.ticket_number || "-", seatNumbers: vb.seat_numbers || "-", transporter: vb.transporters?.name || "-", travelDate: vb.travel_date, ratePerSeat: vb.rate_per_seat || 0, totalAmount: vb.total_amount || 0, createdAt: booking.created_at })));
+    if (safariRes.data) setViewDetailSafariInfo(safariRes.data.map((sb: any) => ({ transporter: sb.transporters?.name || "-", safariDate: sb.safari_date, numberOfPersons: sb.number_of_persons || 0, ratePerPerson: sb.rate_per_person || 0, totalAmount: sb.total_amount || 0 })));
+    if (vehicleRes.data) setViewDetailVehicleInfo(vehicleRes.data.map((vb: any) => ({ vehicleType: vb.vehicle_type || "-", transporter: vb.transporters?.name || "-", pickupDate: vb.pickup_date, rate: vb.rate || 0, totalAmount: vb.total_amount || 0 })));
+    if (volvoDMRes.data) setViewDetailVolvoDMInfo(volvoDMRes.data.map((vb: any) => ({ numberOfSeats: vb.number_of_seats || 0, ticketNumber: vb.ticket_number || "-", seatNumbers: vb.seat_numbers || "-", transporter: vb.transporters?.name || "-", travelDate: vb.travel_date, ratePerSeat: vb.rate_per_seat || 0, totalAmount: vb.total_amount || 0 })));
+    if (volvoMDRes.data) setViewDetailVolvoMDInfo(volvoMDRes.data.map((vb: any) => ({ numberOfSeats: vb.number_of_seats || 0, ticketNumber: vb.ticket_number || "-", seatNumbers: vb.seat_numbers || "-", transporter: vb.transporters?.name || "-", travelDate: vb.travel_date, ratePerSeat: vb.rate_per_seat || 0, totalAmount: vb.total_amount || 0 })));
   };
 
   const filteredBookings = bookings.filter(booking => {
@@ -269,7 +270,7 @@ export default function ViewDueAmount() {
                       <div>Receviced Price : Rs. {(booking.paid_amount || 0).toLocaleString("en-IN")} /-</div>
                       <div>Due Price : Rs. {(booking.due_amount || 0).toLocaleString("en-IN")} /-</div>
                     </ThemedTD>
-                    <ThemedTD>{booking.created_at ? new Date(booking.created_at).toLocaleDateString("en-GB") : "-"}</ThemedTD>
+                    <ThemedTD>{formatBookingDate(booking)}</ThemedTD>
                     <ThemedTD>{getUserName(booking.created_by)}</ThemedTD>
                     <ThemedTD>
                       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -330,7 +331,7 @@ export default function ViewDueAmount() {
                           <tr><td className="pr-4 py-0.5">Another Hotel Name :</td><td className="py-0.5">{hotel.hotelName}</td></tr>
                           <tr><td className="pr-4 py-0.5">Number of Rooms :</td><td className="py-0.5">{hotel.numberOfRooms}</td></tr>
                           <tr><td className="pr-4 py-0.5">Room Type :</td><td className="py-0.5">{hotel.roomName}</td></tr>
-                          <tr><td className="pr-4 py-0.5">Hotel Booking Date :</td><td className="py-0.5">{hotel.createdAt ? new Date(hotel.createdAt).toLocaleDateString("en-GB") : "-"}</td></tr>
+                          <tr><td className="pr-4 py-0.5">Hotel Booking Date :</td><td className="py-0.5">{formatBookingDate(selectedBooking)}</td></tr>
                           <tr><td className="pr-4 py-0.5">Hotel Check In :</td><td className="py-0.5">{hotel.checkIn ? new Date(hotel.checkIn).toLocaleDateString("en-GB") : "-"}</td></tr>
                           <tr><td className="pr-4 py-0.5">Hotel Check Out :</td><td className="py-0.5">{hotel.checkOut ? new Date(hotel.checkOut).toLocaleDateString("en-GB") : "-"}</td></tr>
                           <tr><td className="pr-4 py-0.5">Room Booking Price :</td><td className="py-0.5">Rs. {(hotel.roomRate || 0).toLocaleString('en-IN')}/-</td></tr>
@@ -341,7 +342,7 @@ export default function ViewDueAmount() {
                         <React.Fragment key={`safari-${idx}`}>
                           <tr><td colSpan={2} className="font-bold pt-3 pb-1">Safari :</td></tr>
                           <tr><td className="pr-4 py-0.5">Transporter :</td><td className="py-0.5">{safari.transporter}</td></tr>
-                          <tr><td className="pr-4 py-0.5">Safari Booking Date :</td><td className="py-0.5">{safari.createdAt ? new Date(safari.createdAt).toLocaleDateString("en-GB") : "-"}</td></tr>
+                          <tr><td className="pr-4 py-0.5">Safari Booking Date :</td><td className="py-0.5">{formatBookingDate(selectedBooking)}</td></tr>
                           <tr><td className="pr-4 py-0.5">Safari Date :</td><td className="py-0.5">{safari.safariDate ? new Date(safari.safariDate).toLocaleDateString("en-GB") : "-"}</td></tr>
                           <tr><td className="pr-4 py-0.5">No of Safari :</td><td className="py-0.5">{safari.numberOfPersons}</td></tr>
                           <tr><td className="pr-4 py-0.5">Safari Booking Price :</td><td className="py-0.5">Rs. {(safari.ratePerPerson || 0).toLocaleString('en-IN')}/-</td></tr>
@@ -355,7 +356,7 @@ export default function ViewDueAmount() {
                           <tr><td className="pr-4 py-0.5">Ticket No. :</td><td className="py-0.5">{volvo.ticketNumber}</td></tr>
                           <tr><td className="pr-4 py-0.5">Seat No. :</td><td className="py-0.5">{volvo.seatNumbers}</td></tr>
                           <tr><td className="pr-4 py-0.5">Transporter :</td><td className="py-0.5">{volvo.transporter}</td></tr>
-                          <tr><td className="pr-4 py-0.5">Volvo Booking Date :</td><td className="py-0.5">{volvo.createdAt ? new Date(volvo.createdAt).toLocaleDateString("en-GB") : "-"}</td></tr>
+                          <tr><td className="pr-4 py-0.5">Volvo Booking Date :</td><td className="py-0.5">{formatBookingDate(selectedBooking)}</td></tr>
                           <tr><td className="pr-4 py-0.5">Volvo Journey Date :</td><td className="py-0.5">{volvo.travelDate ? new Date(volvo.travelDate).toLocaleDateString("en-GB") : "-"}</td></tr>
                           <tr><td className="pr-4 py-0.5">Volvo Booking Price :</td><td className="py-0.5">Rs. {(volvo.ratePerSeat || 0).toLocaleString('en-IN')}/-</td></tr>
                           <tr><td className="pr-4 py-0.5">Volvo Selling Price :</td><td className="py-0.5">Rs. {(volvo.totalAmount || 0).toLocaleString('en-IN')}/-</td></tr>
@@ -368,7 +369,7 @@ export default function ViewDueAmount() {
                           <tr><td className="pr-4 py-0.5">Ticket No. :</td><td className="py-0.5">{volvo.ticketNumber}</td></tr>
                           <tr><td className="pr-4 py-0.5">Seat No. :</td><td className="py-0.5">{volvo.seatNumbers}</td></tr>
                           <tr><td className="pr-4 py-0.5">Transporter :</td><td className="py-0.5">{volvo.transporter}</td></tr>
-                          <tr><td className="pr-4 py-0.5">Volvo Booking Date :</td><td className="py-0.5">{volvo.createdAt ? new Date(volvo.createdAt).toLocaleDateString("en-GB") : "-"}</td></tr>
+                          <tr><td className="pr-4 py-0.5">Volvo Booking Date :</td><td className="py-0.5">{formatBookingDate(selectedBooking)}</td></tr>
                           <tr><td className="pr-4 py-0.5">Volvo Journey Date :</td><td className="py-0.5">{volvo.travelDate ? new Date(volvo.travelDate).toLocaleDateString("en-GB") : "-"}</td></tr>
                           <tr><td className="pr-4 py-0.5">Volvo Booking Price :</td><td className="py-0.5">Rs. {(volvo.ratePerSeat || 0).toLocaleString('en-IN')}/-</td></tr>
                           <tr><td className="pr-4 py-0.5">Volvo Selling Price :</td><td className="py-0.5">Rs. {(volvo.totalAmount || 0).toLocaleString('en-IN')}/-</td></tr>
@@ -381,11 +382,11 @@ export default function ViewDueAmount() {
                           <tr><td className="pr-4 py-0.5">Vehicle Selling Price :</td><td className="py-0.5">Rs. {(vehicle.totalAmount || 0).toLocaleString('en-IN')}/-</td></tr>
                           <tr><td className="pr-4 py-0.5">Vehicle Booking Price :</td><td className="py-0.5">Rs. {(vehicle.rate || 0).toLocaleString('en-IN')}/-</td></tr>
                           <tr><td className="pr-4 py-0.5">Transporter :</td><td className="py-0.5">{vehicle.transporter}</td></tr>
-                          <tr><td className="pr-4 py-0.5">Vehicle Booking Date :</td><td className="py-0.5">{vehicle.createdAt ? new Date(vehicle.createdAt).toLocaleDateString("en-GB") : "-"}</td></tr>
+                          <tr><td className="pr-4 py-0.5">Vehicle Booking Date :</td><td className="py-0.5">{formatBookingDate(selectedBooking)}</td></tr>
                           <tr><td className="pr-4 py-0.5">Vehicle Journey Date :</td><td className="py-0.5">{vehicle.pickupDate ? new Date(vehicle.pickupDate).toLocaleDateString("en-GB") : "-"}</td></tr>
                         </React.Fragment>
                       ))}
-                      <tr><td className="pr-4 py-0.5 pt-3">Date :</td><td className="py-0.5 pt-3">{selectedBooking.created_at ? new Date(selectedBooking.created_at).toLocaleDateString("en-GB") : "-"}</td></tr>
+                      <tr><td className="pr-4 py-0.5 pt-3">Date :</td><td className="py-0.5 pt-3">{formatBookingDate(selectedBooking)}</td></tr>
                     </tbody>
                   </table>
                 </div>
