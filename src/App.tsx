@@ -744,8 +744,8 @@ const App = () => (
           {/* Transport Payment Manager Routes */}
           <Route path="/admin/dm-transporter-money" element={<AdminLayout><AdminDMTransporterMoneyDetail /></AdminLayout>} />
           <Route path="/admin/md-transporter-money" element={<AdminLayout><AdminMDTransporterMoneyDetail /></AdminLayout>} />
-          <Route path="/admin/transporter-payments" element={<AdminLayout><VolvoPayments /></AdminLayout>} />
-          <Route path="/admin/transporter-payments/add" element={<AdminLayout><VolvoPayments /></AdminLayout>} />
+          <Route path="/admin/transporter-payments" element={<AdminLayout><VolvoPayments transporterPayments /></AdminLayout>} />
+          <Route path="/admin/transporter-payments/add" element={<AdminLayout><AdminAddTransporterPayment volvo /></AdminLayout>} />
           <Route path="/admin/dm-transporter-due" element={<AdminLayout><ViewDelhiManaliDue /></AdminLayout>} />
           <Route path="/admin/md-transporter-due" element={<AdminLayout><ViewManaliDelhiDue /></AdminLayout>} />
           
@@ -761,7 +761,7 @@ const App = () => (
           <Route path="/admin/vehicle-approved" element={<AdminLayout><AdminVehicleApprovedPayments /></AdminLayout>} />
           <Route path="/admin/vehicle-transporter-money" element={<AdminLayout><AdminVehicleTransporterMoneyDetail /></AdminLayout>} />
           <Route path="/admin/vehicle-transporter-payments" element={<AdminLayout><VehiclePayments /></AdminLayout>} />
-          <Route path="/admin/vehicle-transporter-payments/add" element={<AdminLayout><VehiclePayments /></AdminLayout>} />
+          <Route path="/admin/vehicle-transporter-payments/add" element={<AdminLayout><AdminAddTransporterPayment /></AdminLayout>} />
           <Route path="/admin/vehicle-transporter-due" element={<AdminLayout><ViewVehicleDue /></AdminLayout>} />
           <Route path="/admin/add-transporter-payment" element={<AdminLayout><AdminAddTransporterPayment /></AdminLayout>} />
           
@@ -844,8 +844,8 @@ const App = () => (
           {/* Account D-M and M-D Transport Payment Manager */}
           <Route path="/account/dm-transporter-money" element={<AccountLayout><AdminDMTransporterMoneyDetail /></AccountLayout>} />
           <Route path="/account/md-transporter-money" element={<AccountLayout><AdminMDTransporterMoneyDetail /></AccountLayout>} />
-          <Route path="/account/transporter-payments/add" element={<AccountLayout><VolvoPayments /></AccountLayout>} />
-          <Route path="/account/transporter-payments" element={<AccountLayout><VolvoPayments /></AccountLayout>} />
+          <Route path="/account/transporter-payments/add" element={<AccountLayout><AdminAddTransporterPayment volvo /></AccountLayout>} />
+          <Route path="/account/transporter-payments" element={<AccountLayout><VolvoPayments transporterPayments /></AccountLayout>} />
           
           {/* Account Another Hotel Manager */}
           <Route path="/account/another-hotel-details" element={<AccountLayout><HotelDetails /></AccountLayout>} />

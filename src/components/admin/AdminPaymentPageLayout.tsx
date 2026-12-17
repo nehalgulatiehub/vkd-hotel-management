@@ -29,6 +29,8 @@ export interface PaymentWithDetails {
   payment_mode: string | null;
   payment_date: string | null;
   reference_number: string | null;
+  notes?: string | null;
+  transporter?: { name: string } | null;
   approval_status: string | null;
   approved_at: string | null;
   created_at: string | null;
@@ -220,7 +222,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
       const fetchPage = (from: number) => retryRead(() => {
         let query = supabase
           .from("payments")
-          .select(`id, amount, payment_mode, payment_date, reference_number, approval_status, approved_at, created_at, created_by, city_id, hotel_id, direct_hotel:another_hotels!payments_hotel_id_fkey(name, city_id, cities(name)), booking:bookings(id, booking_number, reference, created_at, check_in_date, check_out_date, customer_name, contact_no, total_amount, adults, children, address, agent:agents(name, company_name))`)
+          .select(`id, amount, payment_mode, payment_date, reference_number, notes, approval_status, approved_at, created_at, created_by, city_id, hotel_id, transporter:transporters(name), direct_hotel:another_hotels!payments_hotel_id_fkey(name, city_id, cities(name)), booking:bookings(id, booking_number, reference, created_at, check_in_date, check_out_date, customer_name, contact_no, total_amount, adults, children, address, agent:agents(name, company_name))`)
           .eq("approval_status", approvalStatus);
         if (paymentType) {
           query = Array.isArray(paymentType)
@@ -628,9 +630,18 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
                       <div>Place : {payment.city_info?.name || payment.booking?.address || ""}</div>
                     </td>
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, color: "#606060", verticalAlign: "top" }}>
-                      <div>Agent :{payment.booking?.agent?.name || ""}</div>
-                      <div>Hotel : {payment.hotel_info?.hotel_name || ""}</div>
-                      <div>Room : {payment.hotel_info?.room_type || ""}</div>
+                      {!payment.booking && payment.transporter ? (
+                        <>
+                          <div>Transporter : {payment.transporter.name}</div>
+                          {payment.notes && <div>{payment.notes}</div>}
+                        </>
+                      ) : (
+                        <>
+                          <div>Agent :{payment.booking?.agent?.name || ""}</div>
+                          <div>Hotel : {payment.hotel_info?.hotel_name || ""}</div>
+                          <div>Room : {payment.hotel_info?.room_type || ""}</div>
+                        </>
+                      )}
                     </td>
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, color: "#606060", verticalAlign: "top", fontWeight: 500 }}>Rs. {payment.amount?.toLocaleString("en-IN") || 0}/-</td>
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, color: "#606060", verticalAlign: "top" }}>
@@ -650,7 +661,7 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
                     </td>}
                     <td style={{ border: "1px solid #ddd", padding: "5px 8px", fontSize: 11, verticalAlign: "top" }}>
                       {[
-                        { label: "View Booking", fn: () => payment.booking?.id && handleViewBooking(payment.booking.id) },
+                        ...(payment.booking ? [{ label: "View Booking", fn: () => handleViewBooking(payment.booking.id) }] : []),
         ...(approvalStatus === "pending" ? [{ label: "Approved", fn: async () => {
           if (payment.id) {
             // Account users: block cash approval only for restricted cities
@@ -689,8 +700,10 @@ export default function AdminPaymentPageLayout({ title, paymentType, excludePaym
             } catch { toast.error("Failed to approve payment"); }
           }
         }}] : []),
-                        { label: "View Payment", fn: () => payment.booking?.id && handleViewPayment(payment.booking.id) },
-                        { label: "View Refund Payment", fn: () => navigate(`/admin/refund-payments?id=${payment.booking?.id}`) },
+                        ...(payment.booking ? [
+                          { label: "View Payment", fn: () => handleViewPayment(payment.booking.id) },
+                          { label: "View Refund Payment", fn: () => navigate(`/admin/refund-payments?id=${payment.booking.id}`) },
+                        ] : []),
                       ].map((a, i) => (
                         <span key={i} onClick={a.fn} style={{ color: "#0066cc", cursor: "pointer", fontSize: 10, display: "block" }} onMouseEnter={(e) => (e.currentTarget.style.textDecoration = "underline")} onMouseLeave={(e) => (e.currentTarget.style.textDecoration = "none")}>{a.label}</span>
                       ))}
