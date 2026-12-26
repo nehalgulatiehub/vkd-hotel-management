@@ -1,5 +1,6 @@
 import { parseHotelNotes } from "@/utils/bookingNotes";
 import { serviceConfirmationText, guestConfirmationText, whatsappPhone } from "@/utils/guestConfirmation";
+import { measureVoucherSections, voucherPageSlices } from "@/utils/voucherPagination";
 import { useEffect, useState, useRef, createContext, useContext } from "react";
 
 // Stable, module-level editable field components. Defining these inside the
@@ -289,8 +290,9 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         })
       );
 
+      const scale = 2;
       const canvas = await html2canvas(container, {
-        scale: 2,
+        scale,
         useCORS: true,
         allowTaint: true,
         backgroundColor: "#ffffff",
@@ -304,31 +306,26 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         throw new Error("Failed to render voucher canvas");
       }
 
-      const A4_W = 210; // mm
-      const A4_H = 297; // mm
-      const MARGIN = 10; // mm
-      const contentW = A4_W - MARGIN * 2;
-      const contentH = A4_H - MARGIN * 2;
-
-      const imgWidth = contentW;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-      let heightLeft = imgHeight;
-      let position = MARGIN;
+      const margin = 10;
+      const pageWidth = pdf.internal.pageSize.getWidth() - 2 * margin;
+      const pageHeight = pdf.internal.pageSize.getHeight() - 2 * margin;
+      const mmPerPixel = pageWidth / canvas.width;
+      const maxPagePixels = Math.floor(pageHeight / mmPerPixel);
+      const sections = measureVoucherSections(container, scale, maxPagePixels);
+      // Exclude padding reserved for the on-screen action bar.
+      const contentBottom = Math.min(canvas.height, sections[sections.length - 1]?.bottom || canvas.height);
+      const pageCanvas = document.createElement("canvas");
+      pageCanvas.width = canvas.width;
+      const context = pageCanvas.getContext("2d");
+      if (!context) throw new Error("Failed to prepare voucher pages");
 
-      const imgData = canvas.toDataURL("image/jpeg", 0.98);
-
-      // Add first page
-      pdf.addImage(imgData, "JPEG", MARGIN, position, imgWidth, imgHeight);
-      heightLeft -= contentH;
-
-      // Add subsequent pages if content exceeds single page
-      while (heightLeft > 0) {
-        position = MARGIN - (imgHeight - heightLeft);
-        pdf.addPage();
-        pdf.addImage(imgData, "JPEG", MARGIN, position, imgWidth, imgHeight);
-        heightLeft -= contentH;
+      for (const { top, bottom } of voucherPageSlices(contentBottom, maxPagePixels, sections)) {
+        const height = bottom - top;
+        pageCanvas.height = height;
+        context.drawImage(canvas, 0, top, canvas.width, height, 0, 0, canvas.width, height);
+        if (top > 0) pdf.addPage();
+        pdf.addImage(pageCanvas.toDataURL("image/jpeg", 0.98), "JPEG", margin, margin, pageWidth, height * mmPerPixel);
       }
 
       const safeNumber = (fields.bookingNumber || bookingId).replace(/[^a-zA-Z0-9_-]/g, "_");
