@@ -21,6 +21,7 @@ import { paymentModeLabel } from "@/utils/paymentMode";
 import { isOwnHotelPayment } from "@/utils/paymentCategories";
 import { ZoomableTable } from "@/components/ui/ZoomableTable";
 import { retryRead } from "@/integrations/supabase/retryRead";
+import { useQuery } from "@tanstack/react-query";
 
 // Type for another hotel entry
 interface AnotherHotelEntry {
@@ -206,8 +207,6 @@ export default function Bookings() {
   const [allAgents, setAllAgents] = useState<any[]>([]);
   const [hotels, setHotels] = useState<any[]>([]);
   const [ownHotels, setOwnHotels] = useState<any[]>([]);
-  const [rooms, setRooms] = useState<any[]>([]);
-  const [allRooms, setAllRooms] = useState<any[]>([]);
   const [filterRooms, setFilterRooms] = useState<any[]>([]);
   const [anotherHotels, setAnotherHotels] = useState<any[]>([]);
   const [transporters, setTransporters] = useState<any[]>([]);
@@ -359,13 +358,35 @@ export default function Bookings() {
     group_expense_details: ""
   });
 
+  const bookingHotelId = formData.booking_hotel_id;
+  const {
+    data: bookingRooms = [],
+    isLoading: bookingRoomsLoading,
+    isError: bookingRoomsError,
+    isFetching: bookingRoomsFetching,
+    refetch: refetchBookingRooms,
+  } = useQuery({
+    queryKey: ["booking-rooms", user?.id, bookingHotelId],
+    enabled: !authLoading && !!user?.id && showForm && canSeeBookingSection && formData.include_booking && !!bookingHotelId,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase
+        .from("rooms")
+        .select("id, room_number, room_type")
+        .eq("hotel_id", bookingHotelId)
+        .order("room_number")
+        .abortSignal(signal);
+
+      if (error) throw error;
+      return data;
+    },
+  });
+
   useEffect(() => {
     // Wait for auth to hydrate — otherwise RLS-protected queries can return empty
     // when navigating back to this page before the session is ready.
     if (authLoading) return;
     if (!user?.id) return;
     fetchOwnHotels();
-    fetchAllRooms();
     fetchHotels();
     fetchAnotherHotels();
     fetchTransporters();
@@ -410,44 +431,6 @@ export default function Bookings() {
     } else {
       setOwnHotels(data || []);
     }
-  };
-
-  // Load every room once so the Room dropdown never depends on a per-hotel
-  // request that may race with auth/session hydration.
-  const fetchAllRooms = async (attempt = 0) => {
-    const { data, error } = await supabase
-      .from("rooms")
-      .select("*")
-      .order("room_number");
-
-    if (error) {
-      console.error("Failed to load rooms", error);
-      if (attempt < 2) setTimeout(() => fetchAllRooms(attempt + 1), 800);
-      return;
-    }
-    setAllRooms(data || []);
-  };
-
-  const fetchRoomsForHotel = async (hotelId: string) => {
-    if (!hotelId) {
-      setRooms([]);
-      return;
-    }
-    const { data, error } = await supabase
-      .from("rooms")
-      .select("*")
-      .eq("hotel_id", hotelId)
-      .order("room_number");
-
-    if (error || !data || data.length === 0) {
-      if (error) console.error("Failed to load rooms", error);
-      // Fallback to the preloaded list so the dropdown is never empty
-      const cached = allRooms.filter((r) => r.hotel_id === hotelId);
-      setRooms(cached);
-      if (cached.length === 0) fetchAllRooms();
-      return;
-    }
-    setRooms(data);
   };
 
   const fetchFilterRoomsForHotel = async (hotelId: string) => {
@@ -1700,11 +1683,6 @@ export default function Bookings() {
           : [{ hotel_id: "", num_rooms: "", room_type: "", check_in: "", check_out: "", booking_price: "", selling_price: "", note: "" }]
       );
 
-      // Load rooms if hotel is selected
-      if (hotelBooking?.hotel_id) {
-        fetchRoomsForHotel(hotelBooking.hotel_id);
-      }
-
       setShowForm(true);
       toast.success("Booking loaded for editing");
     } catch (error) {
@@ -2054,12 +2032,13 @@ export default function Bookings() {
                   <div className="ml-28 border-l-2 border-primary/30 pl-3 py-1 space-y-1">
                     <CompactFormRow label="Hotel" className="!w-auto">
                       <Select
-                        value={formData.booking_hotel_id}
-                        onValueChange={(value) => {
-                          const v = value === "none" ? "" : value;
-                          setFormData({ ...formData, booking_hotel_id: v, booking_room: "" });
-                          if (v) fetchRoomsForHotel(v);
-                        }}
+                        value={bookingHotelId}
+                        onValueChange={(value) => setFormData((prev) => ({
+                          ...prev,
+                          booking_hotel_id: value === "none" ? "" : value,
+                          booking_room: "",
+                          booking_room_number: "",
+                        }))}
                       >
                         <SelectTrigger className="w-48">
                           <SelectValue placeholder="-----Select-----" />
@@ -2078,21 +2057,32 @@ export default function Bookings() {
                     <CompactFormRow label="Room" className="!w-auto">
                       <Select
                         value={formData.booking_room}
-                        onValueChange={(value) => setFormData({ ...formData, booking_room: value })}
-                        disabled={!formData.booking_hotel_id}
+                        onValueChange={(value) => setFormData((prev) => ({ ...prev, booking_room: value }))}
+                        disabled={!bookingHotelId || bookingRoomsLoading}
                       >
                         <SelectTrigger className="w-48">
-                          <SelectValue placeholder="-----Select-----" />
+                          <SelectValue placeholder={bookingRoomsLoading ? "Loading rooms…" : "-----Select-----"} />
                         </SelectTrigger>
                         <SelectContent className="bg-background z-50">
                           <SelectItem value="none">----Select----</SelectItem>
-                          {(rooms.length ? rooms : allRooms.filter((r) => r.hotel_id === formData.booking_hotel_id)).map((room) => (
+                          {bookingRooms.map((room) => (
                             <SelectItem key={room.id} value={room.id}>
                               {room.room_number} - {room.room_type}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
+                      {bookingRoomsError && (
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          disabled={bookingRoomsFetching}
+                          onClick={() => void refetchBookingRooms()}
+                        >
+                          Could not load rooms. Retry
+                        </Button>
+                      )}
                     </CompactFormRow>
 
                     <CompactFormRow label="No of Rooms" className="!w-auto">
