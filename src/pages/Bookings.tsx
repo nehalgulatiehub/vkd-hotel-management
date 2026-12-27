@@ -131,7 +131,7 @@ import {
 export default function Bookings() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { hasMenuAccess, isAdmin, isAccount, user, loading: authLoading, roles } = useAuthContext();
+  const { hasMenuAccess, hasRole, isAdmin, isAccount, user, loading: authLoading, roles } = useAuthContext();
   const isAdminRoute = location.pathname.startsWith("/admin") || location.pathname.startsWith("/account");
   const isAddRoute = location.pathname === "/bookings/add";
   
@@ -150,6 +150,7 @@ export default function Bookings() {
   const [editingBookingId, setEditingBookingId] = useState<string | null>(null);
   const bookingSaveInProgress = useRef(false);
   const [isSavingBooking, setIsSavingBooking] = useState(false);
+  const [recentBooking, setRecentBooking] = useState<{ id: string; booking_number: string } | null>(null);
   const [rebookSourceId, setRebookSourceId] = useState<string | null>(null);
   
   // Auto-show form when navigating to /bookings/add, hide when on /bookings
@@ -608,8 +609,7 @@ export default function Bookings() {
     reloadBookingList();
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveBooking = async (createSeparateBooking = false) => {
     if (bookingSaveInProgress.current) return;
 
     // Use the most specific dates available (priority order):
@@ -666,6 +666,27 @@ export default function Bookings() {
     setIsSavingBooking(true);
     try {
       const isEditing = !!editingBookingId;
+      const creatorId = user?.id;
+      if (!isEditing && !createSeparateBooking && creatorId && formData.customer_name.trim()) {
+        const recentSince = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        const { data: match, error } = await retryRead(() => supabase
+          .from("bookings")
+          .select("id, booking_number")
+          .eq("created_by", creatorId)
+          .eq("customer_name", formData.customer_name)
+          .eq("check_in_date", finalCheckIn)
+          .eq("check_out_date", finalCheckOut)
+          .eq("status", "confirmed")
+          .gte("created_at", recentSince)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle());
+        if (error) throw error;
+        if (match) {
+          setRecentBooking(match);
+          return;
+        }
+      }
 
       // Prepare main booking data
       const bookingData = {
@@ -1029,9 +1050,10 @@ export default function Bookings() {
         setRebookSourceId(null);
       }
 
-      toast.success(isEditing ? "Booking updated successfully" : "Booking created successfully with all details");
+      toast.success(isEditing ? "Booking updated successfully" : `Booking ${bookingData.booking_number} created successfully`);
       setShowForm(false);
       setEditingBookingId(null);
+      if (isAddRoute) navigate("/bookings", { replace: true });
       fetchBookings();
       // Reset form
       setFormData({
@@ -1744,6 +1766,9 @@ export default function Bookings() {
   };
 
 
+  const canCancelBooking = (booking: { created_by?: string | null }) =>
+    !!user && (booking.created_by === user.id || isAdmin() || isAccount() || hasRole("manager"));
+
   const handleCancelBooking = (booking: any) => {
     setSelectedBooking(booking);
     setCancellationReason("");
@@ -1819,7 +1844,8 @@ export default function Bookings() {
       fetchBookings();
     } catch (error) {
       console.error("Cancellation error:", error);
-      toast.error("Failed to cancel booking");
+      const message = (error as { message?: string })?.message;
+      toast.error(message || "Failed to cancel booking");
     } finally {
       cancellationInProgress.current = false;
       setIsCancellingBooking(false);
@@ -1880,7 +1906,7 @@ export default function Bookings() {
             </CardHeader>
             <CardContent className="p-4 [&_input]:bg-white [&_input]:border-[#d9a89a] [&_textarea]:bg-white [&_textarea]:border-[#d9a89a] [&_button[role=combobox]]:bg-white [&_button[role=combobox]]:border-[#d9a89a]">
 
-              <form onSubmit={handleSubmit} className="space-y-1">
+              <form onSubmit={(event) => { event.preventDefault(); void saveBooking(); }} className="space-y-1">
                 {/* Type */}
                 <CompactFormRow label="Type" required>
                   <RadioGroup
@@ -3285,8 +3311,10 @@ export default function Bookings() {
                                   { label: "Add Payment", fn: () => handleAddPayment(booking), always: false },
                                   { label: "View Payment", fn: () => handleViewPayment(booking), always: true },
                                   { label: "View Refund Payment", fn: () => handleRefundPayment(booking), always: true },
-                                  { label: "Cancel", fn: () => handleCancelBooking(booking), always: false },
                                 ].filter(a => isOwner || a.always);
+                                if (canCancelBooking(booking)) {
+                                  actions.push({ label: "Cancel", fn: () => handleCancelBooking(booking), always: true });
+                                }
                                 return actions.map((a, i) => (
                                   <span key={i} onClick={a.fn} style={{ color: "#0066cc", cursor: "pointer", fontSize: 10, display: "block" }} onMouseEnter={(e) => (e.currentTarget.style.textDecoration = "underline")} onMouseLeave={(e) => (e.currentTarget.style.textDecoration = "none")}>{a.label}</span>
                                 ));
@@ -3474,7 +3502,7 @@ export default function Bookings() {
                                       )}
                                       <Button size="sm" variant="link" className="h-auto p-0 text-[11px] text-primary" onClick={() => handleViewPayment(booking)}>View Payment</Button>
                                       <Button size="sm" variant="link" className="h-auto p-0 text-[11px] text-primary" onClick={() => handleRefundPayment(booking)}>Refund Payment</Button>
-                                      {isOwner && <Button size="sm" variant="link" className="h-auto p-0 text-[11px] text-destructive" onClick={() => handleCancelBooking(booking)}>Cancel</Button>}
+                                      {canCancelBooking(booking) && <Button size="sm" variant="link" className="h-auto p-0 text-[11px] text-destructive" onClick={() => handleCancelBooking(booking)}>Cancel</Button>}
                                     </>
                                   );
                                 })()}
@@ -3970,6 +3998,21 @@ export default function Bookings() {
         </Dialog>
 
         {/* Cancel Booking Dialog */}
+        <AlertDialog open={!!recentBooking} onOpenChange={(open) => { if (!open) setRecentBooking(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Possible duplicate booking</AlertDialogTitle>
+              <AlertDialogDescription>
+                You recently created {recentBooking?.booking_number} for the same guest and dates.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Go back</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void saveBooking(true)}>Create separate booking</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         <AlertDialog open={showCancelDialog} onOpenChange={open => { if (!isCancellingBooking) setShowCancelDialog(open); }}>
           <AlertDialogContent className="max-w-md">
             <AlertDialogHeader className="bg-primary text-primary-foreground px-4 py-2 -m-6 mb-4 rounded-t-lg">
