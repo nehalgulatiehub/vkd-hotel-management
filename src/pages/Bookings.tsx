@@ -1,5 +1,6 @@
 import { formatBookingDate } from "@/utils/dateFormat";
 import { parseHotelNotes, serializeHotelNotes, parseVolvoDetails, serializeVolvoDetails } from "@/utils/bookingNotes";
+import { findSavedVolvoLegs, missingBookingServiceDate } from "@/utils/bookingServiceDates";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { DateInput } from "@/components/ui/DateInput";
 import { LegacyDatePicker } from "@/components/ui/LegacyDatePicker";
@@ -611,6 +612,12 @@ export default function Bookings() {
 
   const saveBooking = async (createSeparateBooking = false) => {
     if (bookingSaveInProgress.current) return;
+    const missingDate = missingBookingServiceDate(formData);
+    if (missingDate) {
+      toast.error(`Select the ${missingDate} before saving.`);
+      return;
+    }
+    const isEditing = !!editingBookingId;
 
     // Use the most specific dates available (priority order):
     // 1. If "Booking" section is enabled, use formData.booking_from and booking_to
@@ -665,7 +672,6 @@ export default function Bookings() {
     bookingSaveInProgress.current = true;
     setIsSavingBooking(true);
     try {
-      const isEditing = !!editingBookingId;
       const creatorId = user?.id;
       if (!isEditing && !createSeparateBooking && creatorId && formData.customer_name.trim()) {
         const recentSince = new Date(Date.now() - 5 * 60 * 1000).toISOString();
@@ -1161,8 +1167,9 @@ export default function Bookings() {
         return;
       }
 
-      console.error("Error creating booking:", error);
-      toast.error("Failed to create booking. Please try again.");
+      const action = isEditing ? "update" : "create";
+      console.error(`Failed to ${action} booking:`, error);
+      toast.error(error?.message ? `Could not ${action} booking. ${error.message}` : `Could not ${action} booking. Please try again.`);
     } finally {
       bookingSaveInProgress.current = false;
       setIsSavingBooking(false);
@@ -1575,8 +1582,7 @@ export default function Bookings() {
       const hotelRows = hotelData.data || [];
       const hotelBooking = hotelRows.find((h: any) => h.own_hotel_id) || hotelRows.find((h: any) => !h.hotel_id);
       const anotherHotelRows = hotelRows.filter((h: any) => h.hotel_id);
-      const delhiManaliVolvo = volvoData.data?.find((v: any) => v.route === "delhi_manali");
-      const manaliDelhiVolvo = volvoData.data?.find((v: any) => v.route === "manali_delhi");
+      const { delhiManali: delhiManaliVolvo, manaliDelhi: manaliDelhiVolvo } = findSavedVolvoLegs(volvoData.data || []);
       const safariBooking = safariData.data?.[0];
       const visaBooking = visaData.data?.[0];
       const cruiseBooking = cruiseData.data?.[0];
@@ -1599,14 +1605,14 @@ export default function Bookings() {
         check_in_date: booking.check_in_date || "",
         check_out_date: booking.check_out_date || "",
         include_booking: booking.include_booking || false,
-        include_delhi_manali: booking.include_delhi_manali || false,
-        include_manali_delhi: booking.include_manali_delhi || false,
-        include_safari: booking.include_safari || false,
+        include_delhi_manali: !!delhiManaliVolvo,
+        include_manali_delhi: !!manaliDelhiVolvo,
+        include_safari: !!safariBooking,
         include_another_hotel: booking.include_another_hotel || false,
         include_additional_vehicle: booking.include_additional_vehicle || false,
         include_group_expenses: booking.include_group_expenses || false,
-        include_visa: booking.include_visa || false,
-        include_cruise: booking.include_cruise || false,
+        include_visa: !!visaBooking,
+        include_cruise: !!cruiseBooking,
         agent_commission: booking.agent_commission?.toString() || "",
         cheque_no: booking.cheque_no || "",
         // Hotel booking data - use own_hotel_id if available
@@ -2279,6 +2285,7 @@ export default function Bookings() {
                           <CompactFormRow label="Journey Date" className="!w-auto">
                             <LegacyDatePicker
                               value={formData.dm_journey_date}
+                              showEmpty
                               onChange={(e) => setFormData((prev) => ({ ...prev, dm_journey_date: e.target.value }))}
                               className="w-32"
                             />
@@ -2382,6 +2389,7 @@ export default function Bookings() {
                           <CompactFormRow label="Journey Date" className="!w-auto">
                             <LegacyDatePicker
                               value={formData.md_journey_date}
+                              showEmpty
                               onChange={(e) => setFormData((prev) => ({ ...prev, md_journey_date: e.target.value }))}
                               className="w-32"
                             />
@@ -2471,6 +2479,7 @@ export default function Bookings() {
                           <CompactFormRow label="Journey Date" className="!w-auto">
                             <LegacyDatePicker
                               value={formData.safari_journey_date}
+                              showEmpty
                               onChange={(e) => setFormData((prev) => ({ ...prev, safari_journey_date: e.target.value }))}
                               className="w-32"
                             />
@@ -2549,6 +2558,7 @@ export default function Bookings() {
                         <CompactFormRow label="Visa Date" className="!w-auto">
                           <LegacyDatePicker
                             value={formData.visa_journey_date}
+                            showEmpty
                             onChange={(e) => setFormData((prev) => ({ ...prev, visa_journey_date: e.target.value }))}
                             className="w-32"
                           />
@@ -2626,6 +2636,7 @@ export default function Bookings() {
                         <CompactFormRow label="Cruise Date" className="!w-auto">
                           <LegacyDatePicker
                             value={formData.cruise_journey_date}
+                            showEmpty
                             onChange={(e) => setFormData((prev) => ({ ...prev, cruise_journey_date: e.target.value }))}
                             className="w-32"
                           />

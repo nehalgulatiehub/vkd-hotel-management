@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseHotelNotes, serializeHotelNotes, parseVolvoDetails, serializeVolvoDetails, withVolvoDetails } from "../src/utils/bookingNotes.ts";
 import { serviceConfirmationText, guestConfirmationText, whatsappPhone } from "../src/utils/guestConfirmation.ts";
+import { findSavedVolvoLegs, missingBookingServiceDate } from "../src/utils/bookingServiceDates.ts";
 
 test("repeated edits clean the reported Room No duplication without growing either field", () => {
   let notes = "AP + extra bed | | Room No: Sdlx | Room No: Sdlx | Room No: Sdlx";
@@ -40,6 +41,34 @@ test("legacy Volvo notes and optional structured fields remain readable", () => 
   assert.equal(parseVolvoDetails({ transporter_id: "saved-id", notes: "Ticket No: 3, Seat No: 21" }).transporterId, "saved-id");
   assert.equal(parseVolvoDetails(null).transporterId, "");
   assert.equal(parseVolvoDetails({ notes: serializeVolvoDetails("3", "21", "", "") }).transporterId, "");
+});
+
+test("editing loads actual Volvo legs, including legacy route labels", () => {
+  assert.deepEqual(findSavedVolvoLegs([]), { delhiManali: undefined, manaliDelhi: undefined });
+  const outbound = { route: "Delhi to Manali", travel_date: "2026-12-28" };
+  const inbound = { route: "manali_delhi", travel_date: "2026-12-30" };
+  assert.deepEqual(findSavedVolvoLegs([inbound, outbound]), { delhiManali: outbound, manaliDelhi: inbound });
+});
+
+test("booking saves require a date only for an enabled date-dependent service", () => {
+  const hotelOnly = {
+    include_delhi_manali: false, dm_journey_date: "",
+    include_manali_delhi: false, md_journey_date: "",
+    include_safari: false, safari_journey_date: "",
+    include_visa: false, visa_journey_date: "",
+    include_cruise: false, cruise_journey_date: "",
+  };
+  assert.equal(missingBookingServiceDate(hotelOnly), undefined);
+  for (const [flag, date, label] of [
+    ["include_delhi_manali", "dm_journey_date", "Delhi–Manali journey date"],
+    ["include_manali_delhi", "md_journey_date", "Manali–Delhi journey date"],
+    ["include_safari", "safari_journey_date", "safari journey date"],
+    ["include_visa", "visa_journey_date", "visa date"],
+    ["include_cruise", "cruise_journey_date", "cruise date"],
+  ]) {
+    assert.equal(missingBookingServiceDate({ ...hotelOnly, [flag]: true }), label);
+    assert.equal(missingBookingServiceDate({ ...hotelOnly, [flag]: true, [date]: "2026-12-28" }), undefined);
+  }
 });
 
 test("guest confirmation contains both Volvo legs, sightseeing and safari without costs or metadata", () => {

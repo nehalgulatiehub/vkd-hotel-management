@@ -8,6 +8,7 @@ export interface LegacyDatePickerProps {
   className?: string;
   minYear?: number;
   maxYear?: number;
+  showEmpty?: boolean;
 }
 
 const MONTHS = [
@@ -38,6 +39,7 @@ export function LegacyDatePicker({
   className = "",
   minYear,
   maxYear,
+  showEmpty = false,
 }: LegacyDatePickerProps) {
   const today = new Date();
   const parsed = parseIso(value);
@@ -77,6 +79,7 @@ export function LegacyDatePicker({
   const curY = curParsed?.y ?? y;
   const curM = curParsed?.m ?? m;
   const curD = curParsed?.d ?? d;
+  const empty = showEmpty && !curParsed;
 
   const emit = (ny: number, nm: number, nd: number) => {
     const maxD = daysInMonth(ny, nm - 1);
@@ -172,18 +175,21 @@ export function LegacyDatePicker({
 
   return (
     <div ref={wrapRef} className={`relative inline-flex flex-wrap items-center gap-1 max-w-full ${className}`}>
-      <input ref={inputRef} type="hidden" name={name} value={toIso(curY, curM, curD)} readOnly />
-      <select className={`${selCls} w-[56px]`} value={curM} onChange={(e) => emit(curY, +e.target.value, curD)}>
+      <input ref={inputRef} type="hidden" name={name} value={empty ? "" : toIso(curY, curM, curD)} readOnly />
+      <select className={`${selCls} w-[56px]`} value={empty ? "" : curM} onChange={(e) => emit(curY, +e.target.value, curD)}>
+        {showEmpty && <option value="" disabled>Month</option>}
         {MONTHS.map((mo, i) => (
           <option key={mo} value={i + 1}>{mo}</option>
         ))}
       </select>
-      <select className={`${selCls} w-[48px]`} value={curD} onChange={(e) => emit(curY, curM, +e.target.value)}>
+      <select className={`${selCls} w-[48px]`} value={empty ? "" : curD} onChange={(e) => emit(curY, curM, +e.target.value)}>
+        {showEmpty && <option value="" disabled>Day</option>}
         {Array.from({ length: daysInMonth(curY, curM - 1) }, (_, i) => i + 1).map((dd) => (
           <option key={dd} value={dd}>{dd}</option>
         ))}
       </select>
-      <select className={`${selCls} w-[68px]`} value={curY} onChange={(e) => emit(+e.target.value, curM, curD)}>
+      <select className={`${selCls} w-[68px]`} value={empty ? "" : curY} onChange={(e) => emit(+e.target.value, curM, curD)}>
+        {showEmpty && <option value="" disabled>Year</option>}
         {years.map((yy) => (
           <option key={yy} value={yy}>{yy}</option>
         ))}
@@ -220,7 +226,7 @@ export function LegacyDatePicker({
               {Array.from({ length: cells.length / 7 }, (_, r) => (
                 <tr key={r}>
                   {cells.slice(r * 7, r * 7 + 7).map((c, i) => {
-                    const isSel = c === curD && calM === curM && calY === curY;
+                    const isSel = !empty && c === curD && calM === curM && calY === curY;
                     return (
                       <td key={i} className="p-0 text-center">
                         {c ? (
