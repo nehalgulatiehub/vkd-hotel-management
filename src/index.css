@@ -617,6 +617,12 @@ All colors MUST be HSL.
     display: none;
   }
 
+  .payment-view-page nav[aria-label="pagination"] ul {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
   .payment-view-dialog .payment-text-size {
     position: sticky;
     top: 0;
