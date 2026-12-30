@@ -109,7 +109,7 @@ export default function AdminAddAgent() {
   };
 
   return (
-    <div className="p-6">
+    <div className="p-3 md:p-6">
       <h1 className="text-xl font-bold mb-4">{isEditMode ? "Edit Agent" : "Add Agent"}</h1>
       
       {/* Blue Header Bar */}
@@ -119,11 +119,11 @@ export default function AdminAddAgent() {
 
       {/* Form Card */}
       <Card className="rounded-t-none border-t-0" style={{ backgroundColor: "#f6f0f0" }}>
-        <CardContent className="pt-4">
+        <CardContent className="px-4 pt-4 md:px-6">
           {/* Required fields note */}
           <div className="text-right text-red-500 text-xs mb-4">* - Required fields</div>
           
-          <form onSubmit={handleSubmit} className="max-w-xl mx-auto space-y-4">
+          <form onSubmit={handleSubmit} className="agent-form max-w-xl mx-auto space-y-4">
             {/* Agent Name */}
             <div className="flex items-center gap-2">
               <Label htmlFor="name" className="w-56 text-right text-xs whitespace-nowrap">Agent Name :</Label>
@@ -134,7 +134,7 @@ export default function AdminAddAgent() {
                 required
                 className="bg-white flex-1"
               />
-              <span className="text-red-500">*</span>
+              <span className="agent-form-suffix text-red-500">*</span>
             </div>
 
             {/* Email(s) */}
@@ -163,7 +163,7 @@ export default function AdminAddAgent() {
                 onChange={(e) => setFormData({ ...formData, commission_rate: parseFloat(e.target.value) || 0 })}
                 className="bg-white flex-1"
               />
-              <span className="text-xs">%</span>
+              <span className="agent-form-suffix text-xs">%</span>
             </div>
 
             {/* Address */}

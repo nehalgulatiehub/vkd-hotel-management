@@ -341,7 +341,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
 
   return (
     <VoucherFieldContext.Provider value={{ editing, fields, set }}>
-    <div className="fixed inset-0 bg-white z-[9999] overflow-auto print:block" id="voucher-container">
+    <div className="fixed inset-0 bg-white z-[9999] overflow-auto print:block" id="voucher-container" data-editing={editing}>
       <div ref={voucherRef} className="max-w-3xl mx-auto p-8 pb-28 bg-white text-black" id="voucher-content">
         {/* Header */}
         <div data-pdf-section className="text-center mb-6 border-b-2 border-gray-800 pb-4">
@@ -476,7 +476,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
         {(editing || fields.bankName || fields.bankAccountNo) && (
           <div data-pdf-section className="mb-6">
             <h3 className="font-bold mb-2 text-sm underline">BANK DETAILS</h3>
-            <table className="w-full border-collapse border border-gray-400 text-sm">
+            <table className="voucher-bank-table w-full border-collapse border border-gray-400 text-sm">
               <tbody>
                 <tr className="bg-gray-100">
                   <td className="border border-gray-400 p-2 w-8">1</td>
@@ -566,7 +566,7 @@ export function BookingConfirmationVoucher({ bookingId, onClose }: BookingConfir
       </div>
 
       {/* Action Buttons - hidden during print */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t shadow-lg p-4 flex flex-wrap justify-center gap-3 print:hidden z-[10000]">
+      <div className="voucher-actions fixed bottom-0 left-0 right-0 bg-white border-t shadow-lg p-4 flex flex-wrap justify-center gap-3 print:hidden z-[10000]">
         <button
           onClick={() => setEditing((e) => !e)}
           className={`px-6 py-2 rounded-md font-medium text-white ${editing ? "bg-emerald-600 hover:bg-emerald-700" : "bg-amber-600 hover:bg-amber-700"}`}

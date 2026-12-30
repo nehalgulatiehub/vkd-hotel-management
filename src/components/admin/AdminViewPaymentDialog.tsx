@@ -1,11 +1,11 @@
 import { paymentBalance } from "@/utils/paymentBalance";
 import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { PaymentViewCell } from "@/components/booking/PaymentViewCell";
 import { formatDisplayDate } from "@/utils/dateFormat";
 import { paymentModeLabel } from "@/utils/paymentMode";
 import { isOwnHotelPayment, SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
@@ -317,14 +317,14 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-5xl max-h-[90vh] p-0">
+      <DialogContent className="payment-view-dialog max-w-5xl max-h-[90vh] p-0">
         <DialogHeader className="p-4 border-b" style={{ backgroundColor: "#b44a50" }}>
           <DialogTitle className="text-white flex items-center gap-2">
             📋 View Payment
           </DialogTitle>
         </DialogHeader>
         
-        <ScrollArea className="max-h-[calc(90vh-80px)]">
+        <div className="min-w-0 md:max-h-[calc(90vh-80px)] md:overflow-y-auto">
           <div className="p-4 space-y-6">
             {loading ? (
               <div className="text-center py-8 text-muted-foreground">Loading payment details...</div>
@@ -332,9 +332,9 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
               <>
                 {/* Summary Table */}
                 <div className="border rounded-md overflow-hidden">
-                  <Table>
+                  <Table role="table" className="payment-view-table mobile-no-zoom">
                     <TableHeader>
-                      <TableRow className="bg-muted/50">
+                      <TableRow role="row" className="bg-muted/50">
                         <TableHead className="font-semibold border-r"></TableHead>
                         <TableHead className="font-semibold border-r text-center">Customer Name</TableHead>
                         <TableHead className="font-semibold border-r text-center">Total Payment</TableHead>
@@ -344,23 +344,23 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
                         <TableHead className="font-semibold text-center">Action</TableHead>
                       </TableRow>
                     </TableHeader>
-                    <TableBody>
+                    <TableBody role="rowgroup">
                       {serviceSummaries.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={7} className="text-center text-muted-foreground">
+                        <TableRow role="row">
+                          <PaymentViewCell colSpan={7} className="text-center text-muted-foreground">
                             No payment records found
-                          </TableCell>
+                          </PaymentViewCell>
                         </TableRow>
                       ) : (
                         serviceSummaries.map((summary, index) => (
-                          <TableRow key={index} className="border-b">
-                            <TableCell className="font-semibold border-r">{summary.type}</TableCell>
-                            <TableCell className="border-r text-center">{summary.customerName}</TableCell>
-                            <TableCell className="border-r text-center">{formatCurrency(summary.totalPayment)}</TableCell>
-                            <TableCell className="border-r text-center">{formatCurrency(summary.totalReceived)}</TableCell>
-                            <TableCell className="border-r text-center">{formatDate(summary.date)}</TableCell>
-                            <TableCell className="border-r text-center">{formatCurrency(summary.totalDue)}</TableCell>
-                            <TableCell className="text-center">
+                          <TableRow role="row" key={index} className="border-b">
+                            <PaymentViewCell className="font-semibold border-r">{summary.type}</PaymentViewCell>
+                            <PaymentViewCell label="Customer" className="border-r text-center">{summary.customerName}</PaymentViewCell>
+                            <PaymentViewCell label="Total payment" className="border-r text-center">{formatCurrency(summary.totalPayment)}</PaymentViewCell>
+                            <PaymentViewCell label="Received" className="border-r text-center">{formatCurrency(summary.totalReceived)}</PaymentViewCell>
+                            <PaymentViewCell label="Date" className="border-r text-center">{formatDate(summary.date)}</PaymentViewCell>
+                            <PaymentViewCell label="Due" className="border-r text-center">{formatCurrency(summary.totalDue)}</PaymentViewCell>
+                            <PaymentViewCell className="text-center">
                               <Button 
                                 variant="link" 
                                 size="sm" 
@@ -372,7 +372,7 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
                               >
                                 View Details
                               </Button>
-                            </TableCell>
+                            </PaymentViewCell>
                           </TableRow>
                         ))
                       )}
@@ -394,9 +394,9 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
                           There is no any recieved payment.
                         </div>
                       ) : (
-                        <Table>
+                        <Table role="table" className="payment-view-table mobile-no-zoom">
                           <TableHeader>
-                            <TableRow className="bg-muted/50">
+                            <TableRow role="row" className="bg-muted/50">
                               <TableHead className="font-semibold border-r text-center">S.No.</TableHead>
                               <TableHead className="font-semibold border-r text-center">Customer</TableHead>
                               <TableHead className="font-semibold border-r text-center">Payment</TableHead>
@@ -407,23 +407,23 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
                               <TableHead className="font-semibold text-center">Status</TableHead>
                             </TableRow>
                           </TableHeader>
-                          <TableBody>
+                          <TableBody role="rowgroup">
                             {payments.map((payment, idx) => (
-                              <TableRow key={payment.id} className="border-b">
-                                <TableCell className="border-r text-center">{idx + 1}</TableCell>
-                                <TableCell className="border-r">{payment.customer}</TableCell>
-                                <TableCell className="border-r text-center">{formatCurrency(payment.payment)}</TableCell>
-                                <TableCell className="border-r text-center">{formatDate(payment.date)}</TableCell>
-                                <TableCell className="border-r text-center">{paymentModeLabel(payment.mode)}</TableCell>
-                                <TableCell className="border-r max-w-[200px]" title={payment.paymentDetail}>
+                              <TableRow role="row" key={payment.id} className="border-b">
+                                <PaymentViewCell label="Payment no." className="border-r text-center">{idx + 1}</PaymentViewCell>
+                                <PaymentViewCell label="Customer" className="border-r">{payment.customer}</PaymentViewCell>
+                                <PaymentViewCell label="Payment" className="border-r text-center">{formatCurrency(payment.payment)}</PaymentViewCell>
+                                <PaymentViewCell label="Date" className="border-r text-center">{formatDate(payment.date)}</PaymentViewCell>
+                                <PaymentViewCell label="Mode" className="border-r text-center">{paymentModeLabel(payment.mode)}</PaymentViewCell>
+                                <PaymentViewCell label="Payment detail" className="payment-view-note border-r max-w-[200px]" title={payment.paymentDetail}>
                                   {payment.paymentDetail || "-"}
-                                </TableCell>
-                                <TableCell className="border-r text-center">{payment.place || "-"}</TableCell>
-                                <TableCell className="text-center">
+                                </PaymentViewCell>
+                                <PaymentViewCell label="Place" className="border-r text-center">{payment.place || "-"}</PaymentViewCell>
+                                <PaymentViewCell label="Status" className="text-center">
                                   <span className={payment.status === "approved" ? "text-green-600" : "text-orange-600"}>
                                     {payment.status === "approved" ? "Approved" : "Pending"}
                                   </span>
-                                </TableCell>
+                                </PaymentViewCell>
                               </TableRow>
                             ))}
                           </TableBody>
@@ -435,7 +435,7 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
               </>
             )}
           </div>
-        </ScrollArea>
+        </div>
       </DialogContent>
     </Dialog>
   );
