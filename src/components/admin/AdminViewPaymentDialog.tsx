@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { PaymentViewCell } from "@/components/booking/PaymentViewCell";
+import { PaymentViewTextSize } from "@/components/booking/PaymentViewTextSize";
 import { formatDisplayDate } from "@/utils/dateFormat";
 import { paymentModeLabel } from "@/utils/paymentMode";
 import { isOwnHotelPayment, SERVICE_PAYMENT_TYPES } from "@/utils/paymentCategories";
@@ -324,7 +325,7 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
           </DialogTitle>
         </DialogHeader>
         
-        <div className="min-w-0 md:max-h-[calc(90vh-80px)] md:overflow-y-auto">
+        <PaymentViewTextSize className="md:max-h-[calc(90vh-80px)] md:overflow-y-auto">
           <div className="p-4 space-y-6">
             {loading ? (
               <div className="text-center py-8 text-muted-foreground">Loading payment details...</div>
@@ -435,7 +436,7 @@ function ReadOnlyPaymentDetail({ open, onOpenChange, bookingId }: AdminViewPayme
               </>
             )}
           </div>
-        </div>
+        </PaymentViewTextSize>
       </DialogContent>
     </Dialog>
   );

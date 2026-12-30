@@ -353,14 +353,14 @@ All colors MUST be HSL.
 /* Mobile-friendly globals */
 @media (max-width: 767px) {
   /* Horizontal scroll for wide tables */
-  main table, .table-wrapper table {
+  main table:not(.payment-view-table), .table-wrapper table:not(.payment-view-table) {
     display: block;
     max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     white-space: nowrap;
   }
-  main table th, main table td {
+  main table:not(.payment-view-table) :is(th, td) {
     padding: 0.4rem 0.5rem !important;
     font-size: 12px !important;
   }
@@ -610,6 +610,17 @@ All colors MUST be HSL.
 
   .payment-view-dialog[role="dialog"] {
     padding: 0 !important;
+    scroll-padding-top: 3.5rem;
+  }
+
+  body:has(.payment-view-page) .mobile-table-zoom-controls {
+    display: none;
+  }
+
+  .payment-view-dialog .payment-text-size {
+    position: sticky;
+    top: 0;
+    z-index: 1;
   }
 
   .payment-view-table,
@@ -631,14 +642,23 @@ All colors MUST be HSL.
     padding: 0.5rem 0.75rem;
   }
 
+  .payment-view-table tbody tr:not(:last-child) {
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
   .payment-view-table td {
     display: block;
     max-width: none;
     border: 0;
     padding: 0.25rem 0;
-    font-size: 0.875rem;
+    font-size: var(--payment-text-size, 1rem);
     text-align: left;
     overflow-wrap: anywhere;
+  }
+
+  .payment-view-table td :is(button, a) {
+    font-size: inherit;
+    white-space: normal;
   }
 
   .payment-view-table td:empty {

@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { useNavigate } from "react-router-dom";
 import { BookingDetailsDialog } from "@/components/booking/BookingDetailsDialog";
+import { PaymentViewCell } from "@/components/booking/PaymentViewCell";
+import { PaymentViewTextSize } from "@/components/booking/PaymentViewTextSize";
 import { formatDisplayDate } from "@/utils/dateFormat";
 import { PartsDatePicker } from "@/components/ui/PartsDatePicker";
 import { CASH_IN_BANK_MODE, paymentModeLabel } from "@/utils/paymentMode";
@@ -280,12 +282,12 @@ export default function Payments() {
   } = usePagination(filteredPayments, { itemsPerPage: 10 });
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="payment-view-page min-h-screen bg-background">
       <Header title="View Payment" />
       <main className="p-4">
         {/* Header Row */}
         <div className="flex justify-between items-center mb-3 bg-[#8B4513] text-white px-3 py-2">
-          <span className="font-semibold">View Booking</span>
+          <span className="font-semibold">View Payment</span>
           <button 
             onClick={() => navigate("/bookings")}
             className="text-white hover:underline text-sm"
@@ -396,8 +398,8 @@ export default function Payments() {
         </div>
 
         {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-[11px] border-collapse">
+        <PaymentViewTextSize className="overflow-x-auto">
+          <table role="table" className="payment-view-table mobile-no-zoom w-full text-[11px] border-collapse">
             <thead>
               <tr className="bg-[#D4A59A] text-foreground">
                 <th className="border border-border p-2 text-left font-semibold">S.No.</th>
@@ -409,20 +411,20 @@ export default function Payments() {
                 <th className="border border-border p-2 text-left font-semibold">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {paginatedItems.map((payment, index) => (
-                <tr key={payment.id} className="bg-[#F5E6E0] hover:bg-[#EBDAD4]">
-                  <td className="border border-border p-2">{startIndex + index}</td>
-                  <td className="border border-border p-2">{payment.cities?.name || "-"}</td>
-                  <td className="border border-border p-2">
+                <tr role="row" key={payment.id} className="bg-[#F5E6E0] hover:bg-[#EBDAD4]">
+                  <PaymentViewCell label="No." className="border border-border p-2">{startIndex + index}</PaymentViewCell>
+                  <PaymentViewCell label="Payment place" className="border border-border p-2">{payment.cities?.name || "-"}</PaymentViewCell>
+                  <PaymentViewCell label="Date" className="border border-border p-2">
                     {formatDisplayDate(payment.payment_date)}
-                  </td>
-                  <td className="border border-border p-2">{payment.payment_type || "Booking"}</td>
-                  <td className="border border-border p-2">
+                  </PaymentViewCell>
+                  <PaymentViewCell label="Booking for" className="border border-border p-2">{payment.payment_type || "Booking"}</PaymentViewCell>
+                  <PaymentViewCell label="Payment mode" className="border border-border p-2">
                     {paymentModeLabel(payment.payment_mode)} Code=[{payment.reference_number || ""}]
-                  </td>
-                  <td className="border border-border p-2">{payment.reference_number || "-"}</td>
-                  <td className="border border-border p-2">
+                  </PaymentViewCell>
+                  <PaymentViewCell label="Cheque no." className="border border-border p-2">{payment.reference_number || "-"}</PaymentViewCell>
+                  <PaymentViewCell className="border border-border p-2">
                     <div className="flex flex-col gap-0.5 text-primary">
                       <button onClick={() => handleViewDetails(payment)} className="text-left hover:underline">View Details</button>
                       <button onClick={() => payment.bookings?.id && navigate(`/booking/${payment.bookings.id}/receipt`)} className="text-left hover:underline">Print Booking</button>
@@ -430,7 +432,7 @@ export default function Payments() {
                       <button onClick={() => navigate("/refunds")} className="text-left hover:underline">Refund Payment</button>
                       <button onClick={() => navigate("/cancelling-payments")} className="text-left hover:underline">View Refund Payment</button>
                     </div>
-                  </td>
+                  </PaymentViewCell>
                 </tr>
               ))}
             </tbody>
@@ -440,7 +442,7 @@ export default function Payments() {
               No payments found
             </div>
           )}
-        </div>
+        </PaymentViewTextSize>
         
         <TablePagination
           currentPage={currentPage}
@@ -462,85 +464,87 @@ export default function Payments() {
 
         {/* View Payment Dialog */}
         <Dialog open={viewPaymentDialogOpen} onOpenChange={setViewPaymentDialogOpen}>
-          <DialogContent className="max-w-2xl p-0 overflow-hidden">
+          <DialogContent className="payment-view-dialog max-w-2xl p-0">
             <DialogHeader className="bg-[#2563EB] text-white px-4 py-3">
               <DialogTitle className="text-lg font-semibold">View Payment</DialogTitle>
             </DialogHeader>
-            <div className="p-4">
-              {/* Summary Header */}
-              <table className="w-full text-xs border-collapse mb-4">
-                <thead>
-                  <tr className="bg-[#D4A59A]">
-                    <th className="border border-border p-2 text-left font-semibold"></th>
-                    <th className="border border-border p-2 text-left font-semibold">Total Payment</th>
-                    <th className="border border-border p-2 text-left font-semibold">Total Recieved Payment</th>
-                    <th className="border border-border p-2 text-left font-semibold">Total Due Payment</th>
-                    <th className="border border-border p-2 text-left font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="bg-[#F5E6E0]">
-                    <td className="border border-border p-2 font-semibold">Booking</td>
-                    <td className="border border-border p-2">Rs. {selectedPayment?.bookings?.total_amount?.toLocaleString() || 0}/-</td>
-                    <td className="border border-border p-2">Rs. {selectedPayment?.bookings?.paid_amount?.toLocaleString() || 0}/-</td>
-                    <td className="border border-border p-2">Rs. {selectedPayment?.bookings?.due_amount?.toLocaleString() || 0}/-</td>
-                    <td className="border border-border p-2">
-                      <button 
-                        onClick={() => { setViewPaymentDialogOpen(false); handleViewDetails(selectedPayment!); }}
-                        className="text-primary hover:underline"
-                      >
-                        View Details
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-
-              {/* Payment History */}
-              <div className="text-xs">
-                <div className="font-semibold mb-2">Booking</div>
-                <table className="w-full border-collapse">
+            <PaymentViewTextSize>
+              <div className="p-4">
+                {/* Summary Header */}
+                <table role="table" className="payment-view-table mobile-no-zoom w-full border-collapse mb-4 md:[&_td]:text-xs">
                   <thead>
                     <tr className="bg-[#D4A59A]">
-                      <th className="border border-border p-2 text-left font-semibold">S.No.</th>
-                      <th className="border border-border p-2 text-left font-semibold">Payment</th>
-                      <th className="border border-border p-2 text-left font-semibold">Date</th>
-                      <th className="border border-border p-2 text-left font-semibold">Mode</th>
-                      <th className="border border-border p-2 text-left font-semibold">Payment Detail</th>
-                      <th className="border border-border p-2 text-left font-semibold">Place</th>
-                      <th className="border border-border p-2 text-left font-semibold">Status</th>
+                      <th className="border border-border p-2 text-left font-semibold"></th>
+                      <th className="border border-border p-2 text-left font-semibold">Total Payment</th>
+                      <th className="border border-border p-2 text-left font-semibold">Total Recieved Payment</th>
+                      <th className="border border-border p-2 text-left font-semibold">Total Due Payment</th>
+                      <th className="border border-border p-2 text-left font-semibold">Action</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {bookingPayments.length === 0 ? (
-                      <tr className="bg-[#F5E6E0]">
-                        <td colSpan={7} className="border border-border p-4 text-center text-muted-foreground">
-                          No payments found
-                        </td>
-                      </tr>
-                    ) : (
-                      bookingPayments.map((bp, index) => (
-                        <tr key={bp.id} className="bg-[#F5E6E0]">
-                          <td className="border border-border p-2">{index + 1}</td>
-                          <td className="border border-border p-2">Rs. {bp.amount?.toLocaleString() || 0}/-</td>
-                          <td className="border border-border p-2">
-                            {formatDisplayDate(bp.payment_date)}
-                          </td>
-                          <td className="border border-border p-2">
-                            {paymentModeLabel(bp.payment_mode)} Code={bp.reference_number ? `[${bp.reference_number}]` : "[]"}
-                          </td>
-                          <td className="border border-border p-2">
-                            {bp.notes || `rs ${bp.amount?.toLocaleString() || 0}/-recd`}
-                          </td>
-                          <td className="border border-border p-2">{bp.cities?.name || "-"}</td>
-                          <td className="border border-border p-2 capitalize">{bp.approval_status || "Pending"}</td>
-                        </tr>
-                      ))
-                    )}
+                  <tbody role="rowgroup">
+                    <tr role="row" className="bg-[#F5E6E0]">
+                      <PaymentViewCell className="border border-border p-2 font-semibold">Booking</PaymentViewCell>
+                      <PaymentViewCell label="Total payment" className="border border-border p-2">Rs. {selectedPayment?.bookings?.total_amount?.toLocaleString() || 0}/-</PaymentViewCell>
+                      <PaymentViewCell label="Received" className="border border-border p-2">Rs. {selectedPayment?.bookings?.paid_amount?.toLocaleString() || 0}/-</PaymentViewCell>
+                      <PaymentViewCell label="Due" className="border border-border p-2">Rs. {selectedPayment?.bookings?.due_amount?.toLocaleString() || 0}/-</PaymentViewCell>
+                      <PaymentViewCell className="border border-border p-2">
+                        <button
+                          onClick={() => { setViewPaymentDialogOpen(false); handleViewDetails(selectedPayment!); }}
+                          className="text-primary hover:underline"
+                        >
+                          View Details
+                        </button>
+                      </PaymentViewCell>
+                    </tr>
                   </tbody>
                 </table>
+
+                {/* Payment History */}
+                <div className="text-xs">
+                  <div className="font-semibold mb-2">Booking</div>
+                  <table role="table" className="payment-view-table mobile-no-zoom w-full border-collapse md:[&_td]:text-xs">
+                    <thead>
+                      <tr className="bg-[#D4A59A]">
+                        <th className="border border-border p-2 text-left font-semibold">S.No.</th>
+                        <th className="border border-border p-2 text-left font-semibold">Payment</th>
+                        <th className="border border-border p-2 text-left font-semibold">Date</th>
+                        <th className="border border-border p-2 text-left font-semibold">Mode</th>
+                        <th className="border border-border p-2 text-left font-semibold">Payment Detail</th>
+                        <th className="border border-border p-2 text-left font-semibold">Place</th>
+                        <th className="border border-border p-2 text-left font-semibold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody role="rowgroup">
+                      {bookingPayments.length === 0 ? (
+                        <tr role="row" className="bg-[#F5E6E0]">
+                          <PaymentViewCell colSpan={7} className="border border-border p-4 text-center text-muted-foreground">
+                            No payments found
+                          </PaymentViewCell>
+                        </tr>
+                      ) : (
+                        bookingPayments.map((bp, index) => (
+                          <tr role="row" key={bp.id} className="bg-[#F5E6E0]">
+                            <PaymentViewCell label="Payment no." className="border border-border p-2">{index + 1}</PaymentViewCell>
+                            <PaymentViewCell label="Payment" className="border border-border p-2">Rs. {bp.amount?.toLocaleString() || 0}/-</PaymentViewCell>
+                            <PaymentViewCell label="Date" className="border border-border p-2">
+                              {formatDisplayDate(bp.payment_date)}
+                            </PaymentViewCell>
+                            <PaymentViewCell label="Mode" className="border border-border p-2">
+                              {paymentModeLabel(bp.payment_mode)} Code={bp.reference_number ? `[${bp.reference_number}]` : "[]"}
+                            </PaymentViewCell>
+                            <PaymentViewCell label="Payment detail" className="payment-view-note border border-border p-2">
+                              {bp.notes || `rs ${bp.amount?.toLocaleString() || 0}/-recd`}
+                            </PaymentViewCell>
+                            <PaymentViewCell label="Place" className="border border-border p-2">{bp.cities?.name || "-"}</PaymentViewCell>
+                            <PaymentViewCell label="Status" className="border border-border p-2 capitalize">{bp.approval_status || "Pending"}</PaymentViewCell>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            </PaymentViewTextSize>
           </DialogContent>
         </Dialog>
       </main>

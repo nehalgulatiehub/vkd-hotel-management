@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { PaymentViewCell } from "@/components/booking/PaymentViewCell";
+import { PaymentViewTextSize } from "@/components/booking/PaymentViewTextSize";
 import { toast } from "sonner";
 import { Pencil, Trash2 } from "lucide-react";
 import { formatDisplayDate } from "@/utils/dateFormat";
@@ -433,7 +434,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
             </DialogTitle>
           </DialogHeader>
           
-          <div className="min-w-0 md:max-h-[calc(90vh-80px)] md:overflow-y-auto">
+          <PaymentViewTextSize className="md:max-h-[calc(90vh-80px)] md:overflow-y-auto">
             <div className="p-4 space-y-6">
               {loading ? (
                 <div className="text-center py-8 text-muted-foreground">Loading payment details...</div>
@@ -572,7 +573,7 @@ export function UserViewPaymentDialog({ open, onOpenChange, bookingId, onPayment
                 </>
               )}
             </div>
-          </div>
+          </PaymentViewTextSize>
         </DialogContent>
       </Dialog>
 
