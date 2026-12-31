@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseHotelNotes, serializeHotelNotes, parseVolvoDetails, serializeVolvoDetails, withVolvoDetails } from "../src/utils/bookingNotes.ts";
 import { serviceConfirmationText, guestConfirmationText, whatsappPhone } from "../src/utils/guestConfirmation.ts";
-import { findSavedVolvoLegs, missingBookingServiceDate } from "../src/utils/bookingServiceDates.ts";
+import { findSavedVolvoLegs, getSavedSafariJourneyDate, missingBookingServiceDate } from "../src/utils/bookingServiceDates.ts";
 
 test("repeated edits clean the reported Room No duplication without growing either field", () => {
   let notes = "AP + extra bed | | Room No: Sdlx | Room No: Sdlx | Room No: Sdlx";
@@ -69,6 +69,15 @@ test("booking saves require a date only for an enabled date-dependent service", 
     assert.equal(missingBookingServiceDate({ ...hotelOnly, [flag]: true }), label);
     assert.equal(missingBookingServiceDate({ ...hotelOnly, [flag]: true, [date]: "2026-12-28" }), undefined);
   }
+  assert.equal(missingBookingServiceDate({ ...hotelOnly, include_safari: true }, true), undefined);
+  assert.equal(missingBookingServiceDate({ ...hotelOnly, include_safari: true, include_visa: true }, true), "visa date");
+});
+
+test("Safari edits reuse the saved journey date or leave it blank when unknown", () => {
+  assert.equal(getSavedSafariJourneyDate("2027-01-03", "02/01/2027"), "2027-01-03");
+  assert.equal(getSavedSafariJourneyDate(null, " 02/01/2027 "), "2027-01-02");
+  assert.equal(getSavedSafariJourneyDate(null, "31/02/2027"), "");
+  assert.equal(getSavedSafariJourneyDate(null, null), "");
 });
 
 test("guest confirmation contains both Volvo legs, sightseeing and safari without costs or metadata", () => {

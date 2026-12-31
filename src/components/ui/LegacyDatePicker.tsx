@@ -9,6 +9,9 @@ export interface LegacyDatePickerProps {
   minYear?: number;
   maxYear?: number;
   showEmpty?: boolean;
+  label?: string;
+  invalid?: boolean;
+  describedBy?: string;
 }
 
 const MONTHS = [
@@ -40,6 +43,9 @@ export function LegacyDatePicker({
   minYear,
   maxYear,
   showEmpty = false,
+  label,
+  invalid,
+  describedBy,
 }: LegacyDatePickerProps) {
   const today = new Date();
   const parsed = parseIso(value);
@@ -176,19 +182,19 @@ export function LegacyDatePicker({
   return (
     <div ref={wrapRef} className={`relative inline-flex flex-wrap items-center gap-1 max-w-full ${className}`}>
       <input ref={inputRef} type="hidden" name={name} value={empty ? "" : toIso(curY, curM, curD)} readOnly />
-      <select className={`${selCls} w-[56px]`} value={empty ? "" : curM} onChange={(e) => emit(curY, +e.target.value, curD)}>
+      <select className={`${selCls} w-[56px]`} aria-label={label && `${label} month`} aria-invalid={invalid} aria-describedby={describedBy} value={empty ? "" : curM} onChange={(e) => emit(curY, +e.target.value, curD)}>
         {showEmpty && <option value="" disabled>Month</option>}
         {MONTHS.map((mo, i) => (
           <option key={mo} value={i + 1}>{mo}</option>
         ))}
       </select>
-      <select className={`${selCls} w-[48px]`} value={empty ? "" : curD} onChange={(e) => emit(curY, curM, +e.target.value)}>
+      <select className={`${selCls} w-[48px]`} aria-label={label && `${label} day`} aria-invalid={invalid} aria-describedby={describedBy} value={empty ? "" : curD} onChange={(e) => emit(curY, curM, +e.target.value)}>
         {showEmpty && <option value="" disabled>Day</option>}
         {Array.from({ length: daysInMonth(curY, curM - 1) }, (_, i) => i + 1).map((dd) => (
           <option key={dd} value={dd}>{dd}</option>
         ))}
       </select>
-      <select className={`${selCls} w-[68px]`} value={empty ? "" : curY} onChange={(e) => emit(+e.target.value, curM, curD)}>
+      <select className={`${selCls} w-[68px]`} aria-label={label && `${label} year`} aria-invalid={invalid} aria-describedby={describedBy} value={empty ? "" : curY} onChange={(e) => emit(+e.target.value, curM, curD)}>
         {showEmpty && <option value="" disabled>Year</option>}
         {years.map((yy) => (
           <option key={yy} value={yy}>{yy}</option>
@@ -198,7 +204,7 @@ export function LegacyDatePicker({
         type="button"
         onClick={() => (open ? setOpen(false) : openCal())}
         className="border border-gray-400 bg-white h-[26px] w-[26px] sm:h-[22px] sm:w-[22px] shrink-0 flex items-center justify-center text-[12px]"
-        aria-label="Open calendar"
+        aria-label={label ? `Open ${label.toLowerCase()} calendar` : "Open calendar"}
       >
         📅
       </button>

@@ -1,6 +1,6 @@
 import { formatBookingDate } from "@/utils/dateFormat";
 import { parseHotelNotes, serializeHotelNotes, parseVolvoDetails, serializeVolvoDetails } from "@/utils/bookingNotes";
-import { findSavedVolvoLegs, missingBookingServiceDate } from "@/utils/bookingServiceDates";
+import { findSavedVolvoLegs, getSavedSafariJourneyDate, missingBookingServiceDate } from "@/utils/bookingServiceDates";
 import { paymentBalance } from "@/utils/paymentBalance";
 import { DateInput } from "@/components/ui/DateInput";
 import { LegacyDatePicker } from "@/components/ui/LegacyDatePicker";
@@ -149,6 +149,16 @@ export default function Bookings() {
 
   const [showForm, setShowForm] = useState(isAddRoute);
   const [editingBookingId, setEditingBookingId] = useState<string | null>(null);
+  const [safariEdit, setSafariEdit] = useState<{
+    bookingId: string;
+    serviceId: string;
+    journeyDate: string;
+    otherSafariTotal: number;
+  } | null>(null);
+  const existingSafari = safariEdit?.bookingId === editingBookingId ? safariEdit : null;
+  const allowUndatedSafari = !!existingSafari && !existingSafari.journeyDate;
+  const [safariDateError, setSafariDateError] = useState(false);
+  const safariDateField = useRef<HTMLDivElement>(null);
   const bookingSaveInProgress = useRef(false);
   const [isSavingBooking, setIsSavingBooking] = useState(false);
   const [recentBooking, setRecentBooking] = useState<{ id: string; booking_number: string } | null>(null);
@@ -195,8 +205,7 @@ export default function Bookings() {
           .maybeSingle();
         
         if (booking && !error) {
-          handleEditBooking(booking);
-          setShowForm(true);
+          await handleEditBooking(booking);
         }
       };
       loadBookingForEdit();
@@ -612,8 +621,13 @@ export default function Bookings() {
 
   const saveBooking = async (createSeparateBooking = false) => {
     if (bookingSaveInProgress.current) return;
-    const missingDate = missingBookingServiceDate(formData);
+    const missingDate = missingBookingServiceDate(formData, allowUndatedSafari);
     if (missingDate) {
+      if (missingDate === "safari journey date") {
+        setSafariDateError(true);
+        safariDateField.current?.scrollIntoView({ block: "center" });
+        safariDateField.current?.querySelector("select")?.focus({ preventScroll: true });
+      }
       toast.error(`Select the ${missingDate} before saving.`);
       return;
     }
@@ -747,11 +761,11 @@ export default function Bookings() {
         if (bookingError) throw bookingError;
         bookingId = editingBookingId;
 
-        // Delete existing related records before inserting new ones
+        // Delete services that will be replaced and Safari rows only when Safari is removed.
         const deletionResults = await Promise.all([
           supabase.from("hotel_bookings").delete().eq("booking_id", bookingId),
           supabase.from("volvo_bookings").delete().eq("booking_id", bookingId),
-          supabase.from("safari_bookings").delete().eq("booking_id", bookingId),
+          ...(!formData.include_safari ? [supabase.from("safari_bookings").delete().eq("booking_id", bookingId)] : []),
           supabase.from("vehicle_bookings").delete().eq("booking_id", bookingId),
           supabase.from("group_expenses").delete().eq("booking_id", bookingId),
           (supabase as any).from("visa_bookings").delete().eq("booking_id", bookingId),
@@ -850,10 +864,10 @@ export default function Bookings() {
         if (volvoError) throw volvoError;
       }
 
-      // Insert Safari Booking if included
+      // Edit the existing Safari in place so its saved details and history are retained.
       if (formData.include_safari) {
         const safariAmount = formData.safari_selling_price ? parseFloat(formData.safari_selling_price) : 0;
-        totalAmount += safariAmount;
+        totalAmount += safariAmount + (existingSafari?.otherSafariTotal ?? 0);
         
         const selectedTransporter = transporters.find(t => t.id === formData.safari_transporter_id);
         const safariTransporterName = selectedTransporter?.name || (formData.safari_transporter_id ? formData.safari_transporter_id : "Safari");
@@ -863,22 +877,27 @@ export default function Bookings() {
           : (formData.safari_note || "");
 
         const safariData = {
-          booking_id: bookingId,
           safari_name: safariTransporterName || "Safari",
-          safari_date: formData.safari_journey_date || null,
           number_of_persons: formData.safari_num ? parseInt(formData.safari_num) : 1,
           rate_per_person: formData.safari_booking_price ? parseFloat(formData.safari_booking_price) : 0,
           total_amount: safariAmount,
-          paid_amount: 0,
-          due_amount: safariAmount,
           notes: noteWithTransporter
         };
-        
-        const { error: safariError } = await supabase
-          .from("safari_bookings")
-          .insert([safariData]);
-        
-        if (safariError) console.error("Safari booking error:", safariError);
+        const journeyDate = formData.safari_journey_date.trim();
+        const { error: safariError } = existingSafari
+          ? await supabase.from("safari_bookings").update({
+              ...safariData,
+              ...(journeyDate && { safari_date: journeyDate }),
+            }).eq("id", existingSafari.serviceId).eq("booking_id", bookingId).select("id").single()
+          : await supabase.from("safari_bookings").insert({
+              ...safariData,
+              booking_id: bookingId,
+              safari_date: journeyDate,
+              paid_amount: 0,
+              due_amount: safariAmount,
+            });
+
+        if (safariError) throw safariError;
       }
 
       // Insert Visa Booking if included
@@ -1561,14 +1580,14 @@ export default function Bookings() {
   };
 
   const handleEditBooking = async (booking: any) => {
-    setEditingBookingId(booking.id);
+    setSafariDateError(false);
     
     try {
       // Fetch all related booking data
       const [hotelData, volvoData, safariData, vehicleData, expenseData, visaData, cruiseData] = await Promise.all([
         supabase.from("hotel_bookings").select("*").eq("booking_id", booking.id),
         supabase.from("volvo_bookings").select("*").eq("booking_id", booking.id),
-        supabase.from("safari_bookings").select("*").eq("booking_id", booking.id),
+        supabase.from("safari_bookings").select("*").eq("booking_id", booking.id).order("created_at").order("id"),
         supabase.from("vehicle_bookings").select("*").eq("booking_id", booking.id),
         supabase.from("group_expenses").select("*").eq("booking_id", booking.id),
         (supabase as any).from("visa_bookings").select("*").eq("booking_id", booking.id),
@@ -1583,7 +1602,15 @@ export default function Bookings() {
       const hotelBooking = hotelRows.find((h: any) => h.own_hotel_id) || hotelRows.find((h: any) => !h.hotel_id);
       const anotherHotelRows = hotelRows.filter((h: any) => h.hotel_id);
       const { delhiManali: delhiManaliVolvo, manaliDelhi: manaliDelhiVolvo } = findSavedVolvoLegs(volvoData.data || []);
-      const safariBooking = safariData.data?.[0];
+      const [safariBooking, ...otherSafariRows] = safariData.data || [];
+      const safariJourneyDate = getSavedSafariJourneyDate(safariBooking?.safari_date, booking.safari_journey_date);
+      setEditingBookingId(booking.id);
+      setSafariEdit(safariBooking ? {
+        bookingId: booking.id,
+        serviceId: safariBooking.id,
+        journeyDate: safariJourneyDate,
+        otherSafariTotal: otherSafariRows.reduce((total, row) => total + (row.total_amount ?? 0), 0),
+      } : null);
       const visaBooking = visaData.data?.[0];
       const cruiseBooking = cruiseData.data?.[0];
       const vehicleBooking = vehicleData.data?.[0];
@@ -1650,7 +1677,7 @@ export default function Bookings() {
           || "",
         safari_num: safariBooking?.number_of_persons?.toString() || "",
         safari_booking_date: "",
-        safari_journey_date: safariBooking?.safari_date || "",
+        safari_journey_date: safariBooking ? safariJourneyDate : "",
         safari_booking_price: safariBooking?.rate_per_person?.toString() || "",
         safari_selling_price: safariBooking?.total_amount?.toString() || "",
         safari_note: (safariBooking?.notes || "").replace(/\[Transporter ID:\s*[^\]]+\]/g, "").trim(),
@@ -2476,13 +2503,27 @@ export default function Bookings() {
                               className="w-32"
                             />
                           </CompactFormRow>
-                          <CompactFormRow label="Journey Date" className="!w-auto">
-                            <LegacyDatePicker
-                              value={formData.safari_journey_date}
-                              showEmpty
-                              onChange={(e) => setFormData((prev) => ({ ...prev, safari_journey_date: e.target.value }))}
-                              className="w-32"
-                            />
+                          <CompactFormRow label={allowUndatedSafari ? "Journey Date" : "Journey Date *"} className="!w-auto">
+                            <div ref={safariDateField}>
+                              <LegacyDatePicker
+                                name="safari_journey_date"
+                                label="Safari journey date"
+                                value={formData.safari_journey_date}
+                                showEmpty
+                                invalid={safariDateError && !formData.safari_journey_date}
+                                describedBy={(safariDateError || allowUndatedSafari) && !formData.safari_journey_date ? "safari-journey-date-help" : undefined}
+                                onChange={(e) => {
+                                  setSafariDateError(false);
+                                  setFormData((prev) => ({ ...prev, safari_journey_date: e.target.value }));
+                                }}
+                                className="w-32"
+                              />
+                              {(safariDateError || allowUndatedSafari) && !formData.safari_journey_date && (
+                                <p id="safari-journey-date-help" className={`mt-1 max-w-48 text-xs ${safariDateError ? "text-destructive" : "text-muted-foreground"}`}>
+                                  {safariDateError ? "Select the Safari journey date." : "Add the journey date when it’s confirmed."}
+                                </p>
+                              )}
+                            </div>
                           </CompactFormRow>
                         </div>
                         <div className="flex gap-2">
